@@ -8,9 +8,8 @@
   'use strict';
   if (typeof window === 'undefined' || !window.customElements || customElements.get('refract-logo')) return;
 
-  const ATTRS = ['src', 'text', 'sample', 'font', 'material', 'light', 'source', 'theme', 'background', 'transparent', 'thickness', 'roundness', 'interactive', 'poster', 'alt'];
-  const SOURCES = ['white', 'sun', 'tungsten', 'neon', 'sodium', 'mercury']; // light source spectra (engine.setLightSource)
-  const THEME_BG = { dark: '#121216', light: '#d3d0ca' }; // what each theme's backdrop tone-maps to (pre-render / fallback fill)
+  const ATTRS = ['src', 'text', 'sample', 'font', 'light', 'background', 'thickness', 'roundness', 'interactive', 'poster', 'alt'];
+  const STONE = '#d3d0ca'; // what the light backdrop tone-maps to with no `background` (pre-render / fallback fill)
   const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const fieldCache = new Map(); // shared by every instance: key → Promise<field>
   const hasGL2 = () => { try { return !!window.WebGL2RenderingContext; } catch (e) { return false; } };
@@ -66,12 +65,8 @@
     get text() { return this.getAttribute('text'); } set text(v) { this._setAttr('text', v); }
     get sample() { return this.getAttribute('sample'); } set sample(v) { this._setAttr('sample', v); }
     get font() { return this.getAttribute('font'); } set font(v) { this._setAttr('font', v); }
-    get material() { return 'glass'; } // chrome hidden for now set material(v) { this._setAttr('material', v); }
     get light() { return this.getAttribute('light') === 'studio' ? 'studio' : 'beam'; } set light(v) { this._setAttr('light', v); }
-    get source() { const v = this.getAttribute('source'); return SOURCES.includes(v) ? v : 'white'; } set source(v) { this._setAttr('source', v); }
-    get theme() { return this._theme(); } set theme(v) { this._setAttr('theme', v); }
     get background() { return this.getAttribute('background'); } set background(v) { this._setAttr('background', v); }
-    get transparent() { return boolAttr(this.getAttribute('transparent'), false); } set transparent(v) { this._setBool('transparent', v); }
     get interactive() { return boolAttr(this.getAttribute('interactive'), true); } set interactive(v) { this.setAttribute('interactive', v == null || truthy(v) ? 'true' : 'false'); }
     get thickness() { return num100(this.getAttribute('thickness'), 55); } set thickness(v) { this._setAttr('thickness', v); }
     get roundness() { return num100(this.getAttribute('roundness'), 50); } set roundness(v) { this._setAttr('roundness', v); }
@@ -79,7 +74,6 @@
     get alt() { return this.getAttribute('alt'); } set alt(v) { this._setAttr('alt', v); }
     get ready() { return this._ready; }
     _setAttr(n, v) { if (v == null || v === false) this.removeAttribute(n); else this.setAttribute(n, String(v)); }
-    _setBool(n, v) { if (truthy(v)) this.setAttribute(n, ''); else this.removeAttribute(n); }
 
     // ── lifecycle
     connectedCallback() {
@@ -160,13 +154,9 @@
       this._paintStatic(true);
       this._emit('error', { phase, message: String(err && err.message || err), error: err });
     }
-    _theme() {
-      return 'light'; // the light background is the only one for now (dark theme kept in the engine)
-    }
     _applySettings() {
       const e = this.engine; if (!e) return;
-      e.setTheme(this._theme()); e.setMaterial(this.material); e.setLightMode(this.light); if (e.setLightSource) e.setLightSource(this.source);
-      e.setTransparent(this.transparent);
+      e.setTheme('light'); e.setLightMode(this.light);
       const bg = this.getAttribute('background');
       e.setBackground(bg && cssLuma(bg) != null ? bg : null);
       const sh = { thickness: engineThickness(this.thickness), roundness: engineRoundness(this.roundness) };
@@ -232,7 +222,7 @@
       if (this._awaitReady && e.field && e.frame > this._readyFrame) {
         this._awaitReady = false; this._ready = true;
         this._canvas.classList.add('on'); this._poster.classList.add('off'); this._fb.hidden = true;
-        this._emit('ready', { material: this.material, theme: this._theme() });
+        this._emit('ready', { light: this.light });
       }
       if (this._reduced() && !this._awaitReady && !this._drag && e.isSettled()) { this._needsStill = false; e.suspend(); return; }
       this._tickRaf = requestAnimationFrame(this._tickB);
@@ -275,11 +265,10 @@
 
     // ── static layers: page colour, poster, and a styled fallback when WebGL can't run
     _paintStatic(forceFallback) {
-      const t = this._theme(), bg = this.getAttribute('background');
-      const fill = this.transparent ? 'transparent' : (bg && cssLuma(bg) != null ? bg : THEME_BG[t]);
+      const bg = this.getAttribute('background');
+      const fill = bg && cssLuma(bg) != null ? bg : STONE;
       this._bgEl.style.background = fill; this._fb.style.setProperty('--_bg', fill);
-      const light = this.transparent ? false : t === 'light';
-      this._fb.style.setProperty('--_hl', light ? '.35' : '.07'); this._fb.style.setProperty('--_sh', light ? '.18' : '.5');
+      this._fb.style.setProperty('--_hl', '.35'); this._fb.style.setProperty('--_sh', '.18');
       const poster = this.getAttribute('poster');
       if (poster) { if (this._poster.getAttribute('src') !== poster) this._poster.src = poster; this._poster.hidden = false; } else { this._poster.hidden = true; this._poster.removeAttribute('src'); }
       const showFb = (forceFallback || this._failed || this._lost) && !poster;

@@ -9,7 +9,7 @@ const pkg = JSON.parse(r('./package.json'));
 // GLSL in the engine's template literals: drop indentation and whole-line comments (newlines kept, so trailing // comments stay safe)
 const squeezeGLSL = (src) => src.replace(/`#version 300 es[\s\S]*?`|`\n  float g1\([\s\S]*?`/g, (m) => m.split('\n').map((l) => l.trim()).filter((l) => !l.startsWith('//')).join('\n'));
 const parts = [r('./src/samples.js'), r('./src/sdf.js'), squeezeGLSL(r('./src/engine.js'))].join('\n;\n');
-let js = `/*! refract-logo v${pkg.version} | MIT | <refract-logo> WebGL2 glass/chrome logo with a spectral light beam */
+let js = `/*! refract-logo v${pkg.version} | MIT | <refract-logo> WebGL2 glass logo with a spectral light beam */
 (function () {
   'use strict';
   if (typeof window === 'undefined' || typeof document === 'undefined' || !window.customElements || window.customElements.get('refract-logo')) return;

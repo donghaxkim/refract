@@ -16,12 +16,12 @@ WebGL2, zero dependencies.
 ## Features
 
 - **Any logo.** Drop in an SVG or PNG, type a word, or start from a sample. Shape the glass with **Thickness** and **Roundness**.
-- **Real light.** A **Beam** through the glass, or soft **Studio** light. Sources use real spectra: **White**, **Sun** (D65), **Tungsten** (2700 K), and the emission lines of **Neon**, **Sodium** and **Mercury**, which split into separate lines instead of a smooth fan.
+- **Real optics.** White light is traced at 56 wavelengths through glass modelled on dense flint (SCHOTT SF2), with the colour spread widened 3× so the rainbow reads at this size. Shine it as a **Beam**, or under soft **Studio** light. (The [playground](https://refract.dongha.ca) also has a dark theme.)
 - **Steer it.** Hover moves the light, drag spins the logo, double-click resets.
-- **Camera** (`K`). Pick an aspect (Free, 1:1, 4:5, 9:16, 16:9) and a resolution (1080p, 2K, 4K). **Photo** renders a PNG offline, framed exactly like the viewfinder, optionally on a transparent background. **Video** records your steering, lets you trim it, then re-renders every frame offline to a smooth 30 or 60 fps MP4. **Loop** renders a seamless 6-second loop.
-- **Export.** A 2× PNG, a 6-second MP4 loop, or a 3D model:
-  - **GLB** for Blender or three.js, with a glass material (transmission, IOR, volume, dispersion).
-  - **STL** for 3D printing: watertight, 100 mm on its longest side.
+- **Camera** (`K`). Pick an aspect (Free, 1:1, 4:5, 9:16, 16:9) and a resolution (1080p, 2K, 4K). **Photo** renders a PNG offline, framed exactly like the viewfinder. **Video** records up to 60 seconds of your steering, lets you trim it, then re-renders every frame offline to a smooth 30 or 60 fps MP4.
+- **Export.** A 2× PNG, or a 3D model:
+  - **GLB** for Blender or three.js: 0.2 m wide, with a glass material (transmission, IOR, volume, dispersion).
+  - **STL** for 3D printing: watertight, lying flat, 100 mm on its longest side.
 
   Both are meshed from the exact shape on screen. Shift-click either one for a finer mesh.
 
@@ -49,11 +49,10 @@ The [playground](https://refract.dongha.ca) writes this snippet for whatever log
 |---|---|
 | `src` | SVG or PNG URL (needs CORS if it's on another origin) |
 | `text`, `font` | A word to render instead of an image |
-| `sample` | `meta`, `x`, `vercel`, `hermes` |
+| `sample` | `meta`, `x`, `vercel` |
 | `light` | `beam` \| `studio` |
-| `source` | `white` \| `sun` \| `tungsten` \| `neon` \| `sodium` \| `mercury` |
 | `thickness`, `roundness` | 0–100, on the playground's scales (defaults 55 and 50) |
-| `background` | Your page colour, so the glass has something to bend. `transparent` gives true alpha but looks flatter. Avoid pure `#fff`: the beam can't be brighter than white. |
+| `background` | Your page colour, so the glass has something to bend and the render melts into the page. Avoid pure `#fff`: the beam can't be brighter than white. |
 | `interactive` | `"false"` turns off hover and drag |
 | `poster`, `alt` | Fallback image and text |
 

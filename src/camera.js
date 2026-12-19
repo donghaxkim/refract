@@ -1,5 +1,5 @@
 /* Refract — src/camera.js
- * Camera mode: Photo / Video / Loop, a shutter, an aspect-ratio viewfinder, resolution presets, transparent photos,
+ * Camera mode: Photo / Video, a shutter, an aspect-ratio viewfinder, resolution presets,
  * a recording pill and a preview sheet with an iOS-style filmstrip trimmer.
  *
  * Camera UX adapted from 3dsvg by Renato Costa, MIT (packages/web/src/components/export-bar.tsx: ShutterButton,
@@ -9,8 +9,7 @@
  *  - the viewfinder IS the output: engine.setFrameAspect() renders the live view only inside the frame with the offline camera;
  *  - Photo → engine.renderStill({ aspect, width, height }) at full quality;
  *  - Video → engine.startTimeline() records what drives the image each frame; the preview replays it live; Download renders the
- *    trimmed range offline at a fixed fps (engine.renderTimeline) to H.264 MP4: frame-perfect however laggy the session was;
- *  - Loop → the seamless 6 s loop (engine.renderVideo) at the chosen aspect and resolution.
+ *    trimmed range offline at a fixed fps (engine.renderTimeline) to H.264 MP4: frame-perfect however laggy the session was.
  *
  * window.RefractCamera = { init(engine, api) }   api = RefractUI's { toast, saveBlob, relayout, close, isHidden }
  */
@@ -22,11 +21,10 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const ASPECTS = { free: 0, '1:1': 1, '4:5': 4 / 5, '9:16': 9 / 16, '16:9': 16 / 9 };
   const RES = [{ label: '1080p', s: 1080 }, { label: '2K', s: 1440 }, { label: '4K', s: 2160 }]; // short edge, like 1080p / 1440p / 2160p
-  const MAX_REC = 60, MIN_TRIM = 0.3, LOOP_SECONDS = 6, LOOP_FPS = 30;
+  const MAX_REC = 60, MIN_TRIM = 0.3;
   const NOTES = {
     photo: 'Rendered offline at full quality, framed exactly as you see it.',
     video: 'Steer and spin while recording. Every frame is re-rendered offline, so it’s smooth even if this view stutters.',
-    loop: 'A seamless 6-second loop of the light, rendered offline.',
   };
   const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
   const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); };
@@ -37,11 +35,10 @@
     const root = $('#rf-root'), ui = $('#rf-ui'), canvas = $('#refract-canvas'), dock = $('#rf-dock');
     const camBtn = $('#rf-camera'), cam = $('#rf-cam');
     if (!cam || !engine || typeof engine.setFrameAspect !== 'function') { if (camBtn) camBtn.hidden = true; return null; }
-    const vf = $('#rf-vf'), vfSize = $('#rf-vf-size'), flash = $('#rf-vf-flash'), vfImg = $('#rf-vf-img'), vfVideo = $('#rf-vf-video');
+    const vf = $('#rf-vf'), vfSize = $('#rf-vf-size'), flash = $('#rf-vf-flash'), vfImg = $('#rf-vf-img');
     const bar = $('#rf-cam-bar'), aspectGroup = $('#rf-cam-aspect'), modeGroup = $('#rf-cam-modes'), resBtn = $('#rf-cam-res');
-    const shutter = $('#rf-shutter'), closeBtn = $('#rf-cam-close'), clearBtn = $('#rf-cam-clear'), note = $('#rf-cam-note');
+    const shutter = $('#rf-shutter'), closeBtn = $('#rf-cam-close'), note = $('#rf-cam-note');
     const rec = $('#rf-cam-rec'), recTime = $('#rf-rec-time'), recStop = $('#rf-rec-stop');
-    const busy = $('#rf-cam-busy');
     const sheet = $('#rf-sheet'), sheetTitle = $('#rf-sheet-title'), sheetMeta = $('#rf-sheet-meta'), sheetOpts = $('#rf-sheet-opts'), sheetNote = $('#rf-sheet-note');
     const sheetProg = $('#rf-sheet-prog'), actions = $('#rf-sheet-actions'), retakeBtn = $('#rf-retake'), dlBtn = $('#rf-dl'), fpsGroup = $('#rf-cam-fps');
     const trim = $('#rf-trim'), strip = $('#rf-trim-strip'), film = $('#rf-trim-film'), playBtn = $('#rf-trim-play');
@@ -50,13 +47,10 @@
     const canVideo = () => { try { return !!Engine.canRenderVideo; } catch (e) { return false; } };
     const reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
     const toast = (m, k, ms) => { if (api.toast) api.toast(m, k, ms); };
-    // checkerboard under the canvas, inside the frame, for transparent photos
-    const checker = document.createElement('div'); checker.className = 'rf-cam-checker'; checker.hidden = true; checker.setAttribute('aria-hidden', 'true');
-    root.insertBefore(checker, canvas);
 
     const st = {
-      open: false, state: 'bar', mode: 'photo', aspect: 'free', res: { photo: 1, video: 0, loop: 0 }, clear: false,
-      frame: null, reserve: 0, prevTransparent: false, suspended: false, session: 0,
+      open: false, state: 'bar', mode: 'photo', aspect: 'free', res: { photo: 1, video: 0 },
+      frame: null, reserve: 0, suspended: false, session: 0,
       tl: null, trim: [0, 0], fps: 60, blob: null, url: null, timer: 0, recT0: 0, rendering: false, hinted: false,
     };
 
@@ -86,7 +80,7 @@
       measureReserve();
       const f = engine.setFrameAspect(ASPECTS[st.aspect], box()); st.frame = f; if (!f) return;
       const css = 'left:' + f.x + 'px;top:' + f.y + 'px;width:' + f.w + 'px;height:' + f.h + 'px';
-      vf.style.cssText = css; checker.style.cssText = css;
+      vf.style.cssText = css;
       const d = dims(); vfSize.textContent = d[0] + ' × ' + d[1];
       resBtn.textContent = RES[st.res[st.mode]].label;
       resBtn.setAttribute('aria-label', 'Resolution ' + RES[st.res[st.mode]].label + ', ' + d[0] + ' by ' + d[1] + ' pixels');
@@ -98,33 +92,26 @@
     /* ───── state ───── */
     function setState(s) {
       st.state = s;
-      bar.hidden = s !== 'bar'; rec.hidden = s !== 'rec'; busy.hidden = s !== 'busy'; sheet.hidden = s !== 'preview';
+      bar.hidden = s !== 'bar'; rec.hidden = s !== 'rec'; sheet.hidden = s !== 'preview';
       vf.classList.toggle('is-rec', s === 'rec');
       fit();
     }
     function setMode(m) {
       if (!NOTES[m]) return;
-      if ((m === 'video' || m === 'loop') && !canVideo()) { toast('This browser can’t encode MP4 video', 'err', 3200); return; }
+      if (m === 'video' && !canVideo()) { toast('This browser can’t encode MP4 video', 'err', 3200); return; }
       st.mode = m;
       $$('button[data-mode]', modeGroup).forEach((b) => { const on = b.dataset.mode === m; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
       shutter.dataset.mode = m;
-      shutter.setAttribute('aria-label', m === 'photo' ? 'Take photo' : m === 'video' ? 'Start recording' : 'Render 6-second loop');
-      clearBtn.classList.toggle('is-off', m !== 'photo'); clearBtn.tabIndex = m === 'photo' ? 0 : -1;
+      shutter.setAttribute('aria-label', m === 'photo' ? 'Take photo' : 'Start recording');
       note.textContent = NOTES[m];
-      applyClear(); fit();
-    }
-    function applyClear() {
-      const on = st.open && st.mode === 'photo' && st.clear;
-      clearBtn.setAttribute('aria-pressed', String(st.clear));
-      if (typeof engine.setTransparent === 'function') engine.setTransparent(on || (!st.open && st.prevTransparent));
-      checker.hidden = !on;
+      fit();
     }
     function setAspect(id) {
       if (!(id in ASPECTS)) return; st.aspect = id;
       $$('button[data-aspect]', aspectGroup).forEach((b) => { const on = b.dataset.aspect === id; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
       fit();
     }
-    function radioKeys(group, attr, setFn) { // arrow keys move within a radiogroup, like the material switch
+    function radioKeys(group, attr, setFn) { // arrow keys move within a radiogroup, like native radios
       group.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         const bs = $$('button[data-' + attr + ']:not(:disabled)', group), i = bs.findIndex((b) => b.getAttribute('aria-checked') === 'true');
@@ -137,11 +124,10 @@
     radioKeys(modeGroup, 'mode', setMode);
     radioKeys(fpsGroup, 'fps', (v) => { st.fps = +v; $$('button[data-fps]', fpsGroup).forEach((b) => { const on = +b.dataset.fps === st.fps; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }); updateMeta(); });
     resBtn.addEventListener('click', () => { st.res[st.mode] = (st.res[st.mode] + 1) % RES.length; fit(); });
-    clearBtn.addEventListener('click', () => { st.clear = !st.clear; applyClear(); });
-    if (!canVideo()) $$('button[data-mode="video"], button[data-mode="loop"]', modeGroup).forEach((b) => { b.disabled = true; b.title = 'This browser can’t encode MP4 video'; });
+    if (!canVideo()) $$('button[data-mode="video"]', modeGroup).forEach((b) => { b.disabled = true; b.title = 'This browser can’t encode MP4 video'; });
 
     /* ───── open / close ───── */
-    // a render started outside the camera (Export menu PNG / MP4 / 3D) owns the engine: the camera would hide its progress and
+    // a render started outside the camera (Export menu PNG / 3D) owns the engine: the camera would hide its progress and
     // Cancel, show a stale frame and fail to shoot, so it can't open until that finishes or is cancelled
     const BUSY_MSG = 'Finish or cancel the export first';
     const busyElsewhere = () => (!!engine.busy && !st.rendering) || !!(api.isExporting && api.isExporting());
@@ -150,7 +136,7 @@
       if (st.open) return;
       if (busyElsewhere()) { toast(BUSY_MSG, null, 2600); return; }
       if (api.close) api.close(true);
-      st.open = true; st.session++; st.prevTransparent = !!engine.transparent;
+      st.open = true; st.session++;
       cam.hidden = false; ui.classList.add('is-cam'); camBtn.setAttribute('aria-expanded', 'true');
       setMode(st.mode); setAspect(st.aspect); setState('bar');
       shutter.focus({ preventScroll: true });
@@ -162,8 +148,8 @@
       if (st.rendering) engine.cancelRender();
       clearPreview();
       st.open = false; st.session++;
-      engine.setFrameAspect(null); applyClear();
-      cam.hidden = true; checker.hidden = true; ui.classList.remove('is-cam'); dock.style.bottom = '';
+      engine.setFrameAspect(null);
+      cam.hidden = true; ui.classList.remove('is-cam'); dock.style.bottom = '';
       camBtn.setAttribute('aria-expanded', 'false');
       if (api.relayout) api.relayout();
       if (refocus) camBtn.focus({ preventScroll: true });
@@ -178,63 +164,37 @@
     }
     async function takePhoto() {
       if (st.rendering) return;
-      const session = st.session, [w, h] = dims('photo'), aspect = st.frame.aspect, clear = st.clear;
+      const session = st.session, [w, h] = dims('photo'), aspect = st.frame.aspect;
       st.rendering = true; shutter.classList.add('is-busy'); shutter.setAttribute('aria-busy', 'true');
       doFlash();
       try {
-        const blob = await engine.renderStill({ width: w, height: h, aspect, samples: 32, transparent: clear });
+        const blob = await engine.renderStill({ width: w, height: h, aspect, samples: 32 });
         if (session !== st.session || !blob) return;
-        showMedia('photo', blob, { w, h, clear });
+        showMedia('photo', blob, { w, h });
       } catch (e) {
         if (isAbort(e)) toast('Cancelled'); else if (busyErr(e)) toast('Another render is running. ' + BUSY_MSG, 'err', 3200);
         else { console.error('[Refract camera] photo', e); toast('Photo failed', 'err'); }
       } finally { st.rendering = false; shutter.classList.remove('is-busy'); shutter.removeAttribute('aria-busy'); }
     }
 
-    /* ───── loop (the seamless 6 s export, framed by the viewfinder) ───── */
-    const busyLabel = $('#rf-busy-label'), busyPct = $('#rf-busy-pct'), busyFill = $('#rf-busy-fill');
-    function setBusyProg(f, label) {
-      f = clamp(f || 0, 0, 1); busyFill.style.setProperty('--p', f.toFixed(4)); busyPct.textContent = Math.round(f * 100) + '%';
-      busy.querySelector('.rf-prog-bar').setAttribute('aria-valuenow', String(Math.round(f * 100))); if (label) busyLabel.textContent = label;
-    }
-    async function renderLoop() {
-      if (st.rendering || !canVideo()) return;
-      const session = st.session, [w, h] = dims('loop');
-      st.rendering = true; setState('busy'); setBusyProg(0, 'Rendering loop'); $('#rf-busy-cancel').focus({ preventScroll: true });
-      try {
-        const blob = await engine.renderVideo({ width: w, height: h, fps: LOOP_FPS, seconds: LOOP_SECONDS, spp: 8, onProgress: (f) => setBusyProg(f) });
-        if (session !== st.session || !blob) return;
-        showMedia('loop', blob, { w, h });
-      } catch (e) {
-        if (session !== st.session) return;
-        if (isAbort(e)) toast('Render cancelled'); else if (busyErr(e)) toast('Another render is running. ' + BUSY_MSG, 'err', 3200);
-        else { console.error('[Refract camera] loop', e); toast('MP4 render failed', 'err'); }
-        setState('bar'); shutter.focus({ preventScroll: true });
-      } finally { st.rendering = false; }
-    }
-    $('#rf-busy-cancel').addEventListener('click', () => engine.cancelRender());
 
-    /* ───── preview of a finished file (photo / loop) ───── */
+    /* ───── preview of a finished photo ───── */
     function showMedia(kind, blob, o) {
       clearPreview();
       st.blob = blob; st.url = URL.createObjectURL(blob); st.kind = kind; st.file = { w: o.w, h: o.h };
-      const el = kind === 'photo' ? vfImg : vfVideo;
-      el.classList.toggle('is-clear', !!o.clear); el.src = st.url; el.hidden = false;
-      if (kind === 'loop') { vfVideo.controls = !!reduce.matches; if (!reduce.matches) vfVideo.play().catch(() => {}); }
+      vfImg.src = st.url; vfImg.hidden = false;
       if (typeof engine.suspend === 'function') { engine.suspend(); st.suspended = true; } // the preview is the file itself
-      sheetTitle.textContent = kind === 'photo' ? 'Photo' : 'Loop';
-      sheetMeta.textContent = o.w + ' × ' + o.h + (kind === 'photo' ? ' · PNG' + (o.clear ? ' · transparent' : '') : ' · ' + LOOP_SECONDS + ' s · ' + LOOP_FPS + ' fps · MP4');
+      sheetTitle.textContent = 'Photo';
+      sheetMeta.textContent = o.w + ' × ' + o.h + ' · PNG';
       trim.hidden = true; sheetOpts.hidden = true; sheetProg.hidden = true; actions.hidden = false;
-      retakeBtn.textContent = kind === 'photo' ? 'Retake' : 'Back';
-      dlBtn.textContent = kind === 'photo' ? 'Download PNG' : 'Download MP4'; dlBtn.disabled = false;
+      retakeBtn.textContent = 'Retake';
+      dlBtn.textContent = 'Download PNG'; dlBtn.disabled = false;
       setState('preview'); dlBtn.focus({ preventScroll: true });
     }
     function clearPreview() {
       if (st.url) { URL.revokeObjectURL(st.url); st.url = null; }
       st.blob = null; st.kind = null;
       vfImg.hidden = true; vfImg.removeAttribute('src');
-      try { vfVideo.pause(); } catch (e) { /* noop */ }
-      vfVideo.hidden = true; vfVideo.removeAttribute('src'); try { vfVideo.load(); } catch (e) { /* noop */ }
       if (st.tl) { engine.stopReplay(); st.tl = null; }
       if (st.suspended) { st.suspended = false; if (typeof engine.resume === 'function') engine.resume(); }
     }
@@ -377,10 +337,10 @@
       sheetProg.querySelector('.rf-prog-bar').setAttribute('aria-valuenow', String(Math.round(f * 100))); if (label) spLabel.textContent = label;
     }
     async function download() {
-      if (st.kind === 'photo' || st.kind === 'loop') {
+      if (st.kind === 'photo') {
         if (!st.blob) return;
         const f = st.file || {};
-        await (api.saveBlob ? api.saveBlob(st.blob, 'refract-' + (st.kind === 'loop' ? 'loop-' : '') + f.w + 'x' + f.h + '-' + stamp() + (st.kind === 'photo' ? '.png' : '.mp4')) : null);
+        await (api.saveBlob ? api.saveBlob(st.blob, 'refract-' + f.w + 'x' + f.h + '-' + stamp() + '.png') : null);
         return;
       }
       if (st.kind !== 'video' || !st.tl || st.rendering) return;
@@ -415,7 +375,7 @@
     shutter.addEventListener('click', () => {
       if (!st.open || st.state !== 'bar') return;
       if (busyElsewhere()) { toast('Another render is running. ' + BUSY_MSG, 'err', 3200); return; }
-      if (st.mode === 'photo') takePhoto(); else if (st.mode === 'video') startRec(); else renderLoop();
+      if (st.mode === 'photo') takePhoto(); else startRec();
     });
 
     /* ───── keyboard: K toggles, Esc steps back (stop → cancel → retake → close), Space plays/pauses the replay ───── */
@@ -450,7 +410,7 @@
       if (!st.open) return true;
       if (st.state !== 'bar' && st.state !== 'rec') return false; // preview / rendering: the timeline or the file drives the image
       const t = e.target;
-      if (t && t.closest && t.closest('#rf-cam button, #rf-cam [role="slider"], #rf-cam-bar, #rf-cam-rec, #rf-cam-busy, #rf-sheet, #rf-dock')) return false;
+      if (t && t.closest && t.closest('#rf-cam button, #rf-cam [role="slider"], #rf-cam-bar, #rf-cam-rec, #rf-sheet, #rf-dock')) return false;
       const f = st.frame; if (!f) return false;
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       return x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
@@ -461,7 +421,7 @@
     function lockReason() {
       if (!st.open) return '';
       if (st.state === 'rec') return 'Not while recording';
-      if (st.rendering || st.state === 'busy') return 'Not while rendering';
+      if (st.rendering) return 'Not while rendering';
       if (st.state === 'preview') return 'Not while previewing · Retake first';
       return '';
     }

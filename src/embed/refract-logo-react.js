@@ -1,14 +1,14 @@
 // <RefractLogo /> — thin React wrapper around the <refract-logo> custom element.
 // React is a peer dependency (imported, never bundled). Works with React 17/18/19.
 //   import { RefractLogo } from './refract-logo-react.js';
-//   <RefractLogo sample="hermes" material="glass" background="#0b0b0c" onReady={...} style={{ height: 480 }} />
+//   <RefractLogo sample="meta" background="#f1eee6" onReady={...} style={{ height: 480 }} />
 import { createElement, forwardRef, useEffect, useRef, useImperativeHandle } from 'react';
 import './refract-logo.js'; // registers <refract-logo> (no-op during SSR)
 
-const STRING_PROPS = ['src', 'text', 'sample', 'font', 'material', 'light', 'source', 'theme', 'background', 'poster', 'alt'];
+const STRING_PROPS = ['src', 'text', 'sample', 'font', 'light', 'background', 'poster', 'alt'];
 
 export const RefractLogo = forwardRef(function RefractLogo(props, ref) {
-  const { className, style, id, interactive, transparent, thickness, roundness, onReady, onError, children, ...rest } = props;
+  const { className, style, id, interactive, thickness, roundness, onReady, onError, children, ...rest } = props;
   const el = useRef(null);
   useImperativeHandle(ref, () => el.current, []);
   // events: React 18 doesn't wire custom events on custom elements, so attach them directly
@@ -27,7 +27,6 @@ export const RefractLogo = forwardRef(function RefractLogo(props, ref) {
   if (thickness != null) attrs.thickness = String(thickness);
   if (roundness != null) attrs.roundness = String(roundness);
   if (interactive === false) attrs.interactive = 'false';
-  if (transparent) attrs.transparent = '';
   for (const k in rest) if (!STRING_PROPS.includes(k) && (/^(aria-|data-)/.test(k) || k === 'hidden' || k === 'title')) attrs[k] = rest[k];
   return createElement('refract-logo', attrs, children);
 });

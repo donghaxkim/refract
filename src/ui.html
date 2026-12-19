@@ -45,16 +45,6 @@
           <button type="button" class="rf-opt" role="radio" aria-checked="true" data-light="beam"><span class="rf-opt-ico rf-ico-beam" aria-hidden="true"></span><span class="rf-row-t">Beam</span></button>
           <button type="button" class="rf-opt" role="radio" aria-checked="false" data-light="studio"><span class="rf-opt-ico rf-ico-studio" aria-hidden="true"></span><span class="rf-row-t">Studio</span></button>
         </div>
-        <p class="rf-pop-label">Source</p>
-        <div class="rf-opts rf-opts--3" role="radiogroup" aria-label="Light source">
-          <button type="button" class="rf-opt" role="radio" aria-checked="true" data-source="white" title="Equal-energy white light"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">White</span></button>
-          <button type="button" class="rf-opt" role="radio" aria-checked="false" data-source="sun" title="Daylight (CIE D65)"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">Sun</span></button>
-          <button type="button" class="rf-opt" role="radio" aria-checked="false" data-source="tungsten" title="Incandescent bulb, 2700 K"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">Tungsten</span></button>
-          <button type="button" class="rf-opt" role="radio" aria-checked="false" data-source="neon" title="Neon emission lines"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">Neon</span></button>
-          <button type="button" class="rf-opt" role="radio" aria-checked="false" data-source="sodium" title="Sodium D lines, 589 nm"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">Sodium</span></button>
-          <button type="button" class="rf-opt" role="radio" aria-checked="false" data-source="mercury" title="Mercury emission lines"><span class="rf-opt-ico rf-ico-src" aria-hidden="true"><i></i></span><span class="rf-row-t">Mercury</span></button>
-        </div>
-        <!-- Dark/Light background removed for now: always the light background -->
       </div>
 
       <!-- Export popover -->
@@ -63,11 +53,7 @@
           <span class="rf-row-t">PNG</span>
           <span class="rf-row-s" id="rf-xp-png-s">2×</span>
         </button>
-        <div class="rf-row rf-row--video" id="rf-xp-mp4-wrap">
-          <button type="button" class="rf-row-hit" id="rf-xp-mp4">
-            <span class="rf-row-t">MP4 loop</span>
-            <span class="rf-row-s" id="rf-xp-mp4-s">6 s</span>
-          </button>
+        <div class="rf-prog-home" hidden>
           <div class="rf-prog" id="rf-prog" hidden>
             <div class="rf-prog-top">
               <span class="rf-row-t" id="rf-prog-label">Rendering</span>
@@ -94,7 +80,6 @@
       </div>
 
       <div class="rf-pill" id="rf-pill" role="toolbar" aria-label="Refract controls">
-        <!-- Glass/Chrome switch removed for now (engine still supports chrome) -->
         <button type="button" class="rf-btn" id="rf-light" aria-haspopup="dialog" aria-expanded="false" aria-controls="rf-pop-light">Light</button>
         <button type="button" class="rf-btn" id="rf-logo" aria-haspopup="dialog" aria-expanded="false" aria-controls="rf-pop-logo">Logo</button>
         <button type="button" class="rf-btn" id="rf-export" aria-haspopup="dialog" aria-expanded="false" aria-controls="rf-pop-export">Export</button>
@@ -109,7 +94,6 @@
         <i class="rf-vf-c rf-vf-c--tl"></i><i class="rf-vf-c rf-vf-c--tr"></i><i class="rf-vf-c rf-vf-c--bl"></i><i class="rf-vf-c rf-vf-c--br"></i>
         <span class="rf-vf-size" id="rf-vf-size"></span>
         <img class="rf-vf-media" id="rf-vf-img" alt="" hidden>
-        <video class="rf-vf-media" id="rf-vf-video" muted loop playsinline hidden></video>
         <span class="rf-vf-flash" id="rf-vf-flash"></span>
       </div>
 
@@ -128,16 +112,13 @@
         <div class="rf-cam-modes" id="rf-cam-modes" role="radiogroup" aria-label="Capture mode">
           <button type="button" role="radio" data-mode="photo" aria-checked="true">Photo</button>
           <button type="button" role="radio" data-mode="video" aria-checked="false">Video</button>
-          <button type="button" role="radio" data-mode="loop" aria-checked="false">Loop</button>
         </div>
         <div class="rf-cam-row">
           <button type="button" class="rf-cam-round" id="rf-cam-close" aria-label="Close camera" title="Close (Esc)">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
           </button>
           <button type="button" class="rf-shutter" id="rf-shutter" data-mode="photo" aria-label="Take photo"><span class="rf-shutter-core"></span></button>
-          <button type="button" class="rf-cam-round" id="rf-cam-clear" aria-pressed="false" aria-label="Transparent background" title="Transparent background">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2"/><path class="f" d="M3 5a2 2 0 0 1 2-2h3v5H3zM8 8h5v3a2 2 0 0 1-2 2H8z"/></svg>
-          </button>
+          <span class="rf-cam-round is-spacer" aria-hidden="true"></span>
         </div>
         <p class="rf-cam-note" id="rf-cam-note"></p>
       </div>
@@ -146,17 +127,6 @@
         <span class="rf-rec-dot" aria-hidden="true"></span>
         <span class="rf-rec-time" id="rf-rec-time" role="timer" aria-label="Recording time">0:00.0</span>
         <button type="button" class="rf-rec-stop" id="rf-rec-stop"><i aria-hidden="true"></i>Stop</button>
-      </div>
-
-      <div class="rf-cam-pill rf-cam-busy" id="rf-cam-busy" role="group" aria-label="Rendering" hidden>
-        <div class="rf-prog">
-          <div class="rf-prog-top">
-            <span class="rf-row-t" id="rf-busy-label">Rendering</span>
-            <span class="rf-prog-pct" id="rf-busy-pct">0%</span>
-            <button type="button" class="rf-cancel" id="rf-busy-cancel">Cancel</button>
-          </div>
-          <div class="rf-prog-bar" role="progressbar" aria-label="Render progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="rf-busy-fill"></i></div>
-        </div>
       </div>
 
       <div class="rf-sheet" id="rf-sheet" role="dialog" aria-label="Preview" aria-describedby="rf-sheet-meta" hidden>

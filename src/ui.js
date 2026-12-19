@@ -14,14 +14,14 @@
   function init(engine, deps) {
     deps = deps || {};
     const root = $('#rf-root'), ui = $('#rf-ui'), canvas = $('#refract-canvas');
-    const pill = $('#rf-pill'), dock = $('#rf-dock'), seg = $('#rf-seg'), ind = $('#rf-seg-ind');
+    const pill = $('#rf-pill'), dock = $('#rf-dock');
     const btnLogo = $('#rf-logo'), btnExport = $('#rf-export'), btnLight = $('#rf-light');
     const popLogo = $('#rf-pop-logo'), popExport = $('#rf-pop-export'), popLight = $('#rf-pop-light');
     const hint = $('#rf-hint');
     const Engine = global.RefractEngine || (engine && engine.constructor) || {};
     const call = (name, ...args) => { try { if (engine && typeof engine[name] === 'function') return engine[name].apply(engine, args); } catch (e) { console.error('[Refract UI] engine.' + name, e); } };
 
-    let material = 'glass', uiHidden = false, paused = false, api = null;
+    let uiHidden = false, paused = false, api = null;
     let buildToken = 0, activeSample = null, exporting = null, logoName = '';
 
     /* ───── toast ───── */
@@ -47,31 +47,6 @@
     }
     function blocked() { const r = lockReason(); if (r) toast(r, null, 1800); return !!r; }
 
-    /* ───── material ───── */
-    function placeIndicator(anim) {
-      if (!seg) return; const b = $('button[aria-checked="true"]', seg); if (!b) return;
-      if (!anim) seg.classList.add('no-anim');
-      ind.style.setProperty('--x', b.offsetLeft + 'px');
-      ind.style.setProperty('--w', b.offsetWidth + 'px');
-      if (!anim) { void ind.offsetWidth; seg.classList.remove('no-anim'); }
-    }
-    function setMaterial(m, anim) {
-      if (m !== 'glass') return; // chrome hidden for now
-      material = m;
-      if (seg) $$('button[data-material]', seg).forEach((b) => {
-        const on = b.dataset.material === m;
-        b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
-      });
-      placeIndicator(anim !== false);
-      call('setMaterial', m);
-    }
-    if (seg) seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-material]'); if (b) setMaterial(b.dataset.material); });
-    if (seg) seg.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault(); const m = material === 'glass' ? 'chrome' : 'glass';
-        setMaterial(m); $('button[data-material="' + m + '"]', seg).focus();
-      }
-    });
 
     /* ───── popovers ───── */
     let openPop = null, openBtn = null;
@@ -128,12 +103,10 @@
     function pick(attr, val) { $$('button[data-' + attr + ']', popLight).forEach((b) => b.setAttribute('aria-checked', String(b.dataset[attr] === val))); }
     function setLight(v) { pick('light', v); call('setLightMode', v); }
     function setTheme(v) { pick('theme', v); root.classList.toggle('is-light', v === 'light'); call('setTheme', v); }
-    function setSource(v) { pick('source', v); call('setLightSource', v); }
     popLight.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
-      if ((b.dataset.light || b.dataset.source) && blocked()) return;
+      if (b.dataset.light && blocked()) return;
       if (b.dataset.light) setLight(b.dataset.light);
-      if (b.dataset.source) setSource(b.dataset.source);
     });
     // arrow keys move (and select) within each radio group, like native radios
     popLight.addEventListener('keydown', (e) => {
@@ -142,26 +115,6 @@
       const all = $$('.rf-opt', g), i = all.indexOf(b), d = k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 1;
       const nb = all[(i + d + all.length) % all.length]; e.preventDefault(); nb.focus(); nb.click();
     });
-    // spectrum swatches, drawn from the engine's own source data: a gradient for continuous light, thin bars for emission lines
-    (function paintSources() {
-      const S = Engine && Engine.lightSources; if (!S) return;
-      const hex = (c) => '#' + c.map(v => { v = Math.max(0, Math.min(1, v)); v = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; return Math.round(v * 255).toString(16).padStart(2, '0'); }).join('');
-      const pos = (l) => ((l - 400) / 300 * 100).toFixed(2) + '%';
-      S.forEach((s) => {
-        const el = $('button[data-source="' + s.id + '"] .rf-ico-src i', popLight); if (!el) return;
-        const mx = Math.max(...s.bands.map(b => Math.max(...b.rgb))) || 1;
-        if (s.kind === 'cont') {
-          el.style.backgroundImage = 'linear-gradient(90deg,' + s.bands.map(b => hex(b.rgb.map(v => v / mx)) + ' ' + pos(b.lam)).join(',') + ')';
-        } else {
-          const stops = []; s.bands.forEach((b) => {
-            const m = Math.max(...b.rgb); if (m < mx * 0.01) return;
-            const c = hex(b.rgb.map(v => v / m * Math.pow(m / mx, 0.35))), x = (b.lam - 400) / 300 * 100;
-            stops.push('transparent ' + (x - 0.9).toFixed(2) + '%', c + ' ' + (x - 0.9).toFixed(2) + '%', c + ' ' + (x + 0.9).toFixed(2) + '%', 'transparent ' + (x + 0.9).toFixed(2) + '%');
-          });
-          el.style.backgroundImage = 'linear-gradient(90deg,' + stops.join(',') + ')';
-        }
-      });
-    })();
     document.addEventListener('pointerdown', (e) => {
       if (!openPop) return;
       if (openPop.contains(e.target) || (openBtn && openBtn.contains(e.target))) return;
@@ -293,22 +246,18 @@
     }
 
     /* ───── export ───── */
-    const xpPng = $('#rf-xp-png'), xpMp4 = $('#rf-xp-mp4'), mp4Wrap = $('#rf-xp-mp4-wrap');
+    const xpPng = $('#rf-xp-png');
     const prog = $('#rf-prog'), progFill = $('#rf-prog-fill'), progPct = $('#rf-prog-pct'), progLabel = $('#rf-prog-label');
     const xp3d = $('#rf-xp-3d'), xpGlb = $('#rf-xp-glb'), xpStl = $('#rf-xp-stl');
     const Mesh = deps.RefractMesh || global.RefractMesh || null;
     let meshAbort = null;
-    const canVideo = () => { try { return !!Engine.canRenderVideo; } catch (e) { return false; } };
     function viewSize() { return [Math.max(1, canvas.clientWidth || window.innerWidth), Math.max(1, canvas.clientHeight || window.innerHeight)]; }
     function pngSize() { const v = viewSize(); let W = v[0] * 2, H = v[1] * 2; const m = Math.max(W, H); if (m > 8192) { W *= 8192 / m; H *= 8192 / m; } return [Math.round(W), Math.round(H)]; }
-    function videoSize() { const v = viewSize(), a = v[0] / v[1]; return a > 0.8 && a < 1.25 ? [1080, 1080] : [1920, 1080]; }
     function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()); }
     function refreshExport() {
-      const p = pngSize(), v = videoSize();
+      const p = pngSize();
       $('#rf-xp-png-s').textContent = p[0] + '×' + p[1];
-      $('#rf-xp-mp4-s').textContent = v[0] + '×' + v[1] + ', 6s';
-      mp4Wrap.hidden = !canVideo();
-      xpPng.disabled = !!exporting; xpMp4.disabled = !!exporting;
+      xpPng.disabled = !!exporting;
       xp3d.hidden = !Mesh;
       const noShape = !(engine && engine.beam && engine.beam.ok);
       xpGlb.disabled = !!exporting || noShape; xpStl.disabled = !!exporting || noShape;
@@ -335,24 +284,6 @@
         if (isAbort(e)) toast('Export cancelled'); else { console.error('[Refract UI] renderStill', e); toast('PNG export failed', 'err'); }
       } finally { exporting = null; xpPng.querySelector('.rf-row-s').textContent = old; refreshExport(); }
     });
-    xpMp4.addEventListener('click', async () => {
-      if (exporting || !canVideo()) return;
-      exporting = 'mp4'; refreshExport();
-      const v = videoSize();
-      xpMp4.hidden = true; prog.hidden = false; setProg(0, 'Rendering loop');
-      $('#rf-cancel').focus();
-      try {
-        const blob = await engine.renderVideo({ width: v[0], height: v[1], fps: 30, seconds: 6, onProgress: (f) => setProg(typeof f === 'number' ? f : (f && f.progress) || 0) });
-        if (!blob) throw new Error('empty');
-        setProg(1, 'Saving');
-        await saveBlob(blob, 'refract-loop-' + stamp() + '.mp4');
-        close();
-      } catch (e) {
-        if (isAbort(e)) toast('Export cancelled'); else { console.error('[Refract UI] renderVideo', e); toast('MP4 export failed', 'err'); }
-      } finally {
-        exporting = null; prog.hidden = true; xpMp4.hidden = false; refreshExport();
-      }
-    });
     /* 3D model: GLB (glTF 2.0, metres, Y-up) / STL (mm, Z-up, flat on the plate). Meshing runs in a worker. */
     function slug(s) { return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'logo'; }
     async function exportMesh(format, btn, wrap, high) {
@@ -363,7 +294,7 @@
       $('#rf-cancel').focus();
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null; meshAbort = ctl;
       try {
-        const r = await Mesh.export(engine, format, { quality: high ? 'high' : 'standard', name: logoName || 'Refract logo', material, signal: ctl && ctl.signal, onProgress: (f) => setProg(f * 0.96) });
+        const r = await Mesh.export(engine, format, { quality: high ? 'high' : 'standard', name: logoName || 'Refract logo', signal: ctl && ctl.signal, onProgress: (f) => setProg(f * 0.96) });
         setProg(1, 'Saving');
         const blob = new Blob([r.bytes], { type: r.mime });
         await saveBlob(blob, 'refract-' + slug(logoName) + '-' + stamp() + '.' + r.ext);
@@ -467,22 +398,20 @@
       call('setViewInsets', { right: 0, bottom });
     }
     let rT = 0;
-    window.addEventListener('resize', () => { cancelAnimationFrame(rT); rT = requestAnimationFrame(() => { placeIndicator(false); insets(); if (openPop) anchor(openPop, openBtn); }); });
+    window.addEventListener('resize', () => { cancelAnimationFrame(rT); rT = requestAnimationFrame(() => { insets(); if (openPop) anchor(openPop, openBtn); }); });
 
     /* ───── engine events ───── */
     if (engine && typeof engine.on === 'function') {
       engine.on('error', (e) => { console.error('[Refract UI] engine error', e); toast((e && e.message) || 'Rendering error', 'err', 4200); });
       engine.on('ready', () => ui.classList.add('is-in'));
       // the engine changed its look by itself (timeline replay / restore): make the Light menu agree, without calling back into it
-      engine.on('look', (l) => { if (!l) return; pick('light', l.lightMode); pick('source', l.source); });
+      engine.on('look', (l) => { if (l) pick('light', l.lightMode); });
     }
 
     /* ───── boot ───── */
-    try { const m = engine && engine.getMaterial && engine.getMaterial(); if (m === 'glass' || m === 'chrome') material = m; } catch (e) { /* noop */ }
-    material = 'glass'; setMaterial(material, false);
     setTheme('light'); // the light background is the only one for now
     insets();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { placeIndicator(false); insets(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(insets);
     requestAnimationFrame(() => ui.classList.add('is-in')); // don't wait on 'ready' forever
     if (deps.defaultSample != null) {
       const i = typeof deps.defaultSample === 'number' ? deps.defaultSample : samples.findIndex((s) => s.id === deps.defaultSample);
@@ -490,8 +419,8 @@
     }
     if (!engine) toast('Renderer unavailable in this browser', 'err', 6000);
 
-    api = { toast, setMaterial, loadFile, loadSample, close, hide: setHidden, isHidden: () => uiHidden, isExporting: () => !!exporting, saveBlob, relayout: () => { placeIndicator(false); insets(); } };
-    // camera mode (src/camera.js): Photo / Video / Loop with viewfinder, trimmer and offline capture
+    api = { toast, loadFile, loadSample, close, hide: setHidden, isHidden: () => uiHidden, isExporting: () => !!exporting, saveBlob, relayout: insets };
+    // camera mode (src/camera.js): Photo / Video with viewfinder, trimmer and offline capture
     if (global.RefractCamera) { try { api.camera = global.RefractCamera.init(engine, api); } catch (e) { console.error('[Refract UI] camera', e); } }
     return api;
   }

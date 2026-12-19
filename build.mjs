@@ -22,7 +22,7 @@ const boot = `
     window.refract = engine;
     var ro = new ResizeObserver(function(){ engine.resize(); }); ro.observe(canvas);
     window.addEventListener('resize', function(){ engine.resize(); });
-    try { RefractUI.init(engine, { RefractSDF: window.RefractSDF, RefractSamples: window.RefractSamples, defaultSample: 'hermes' }); }
+    try { RefractUI.init(engine, { RefractSDF: window.RefractSDF, RefractSamples: window.RefractSamples, defaultSample: 'meta' }); }
     catch (e) { console.error(e); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
@@ -33,7 +33,7 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Refract</title>
-<meta name="description" content="Turn any SVG logo into spectral glass or chrome, rendered live with WebGL2.">
+<meta name="description" content="Turn any SVG into a liquid glass prism, rendered live with WebGL2.">
 ${head}
 <style>
 ${css}

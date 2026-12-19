@@ -73,30 +73,13 @@ html, body { margin: 0; height: 100%; background: var(--rf-void); overflow: hidd
   -webkit-backdrop-filter: var(--rf-blur); backdrop-filter: var(--rf-blur);
   box-shadow: inset 0 0 0 1px var(--rf-line), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 40px -12px rgba(0, 0, 0, 0.8);
 }
-.rf-seg { position: relative; display: flex; height: 100%; isolation: isolate; }
-.rf-seg button, .rf-btn {
+.rf-btn {
   position: relative; height: 100%; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 500;
   color: var(--rf-ink-2); transition: color 180ms var(--rf-ease), background-color 180ms var(--rf-ease);
 }
-.rf-seg button { z-index: 1; min-width: 74px; }
-.rf-seg button[aria-checked="true"] { color: var(--rf-ink); }
-.rf-seg button:hover, .rf-btn:hover { color: var(--rf-ink); }
+.rf-btn:hover { color: var(--rf-ink); }
 .rf-btn:hover, .rf-btn[aria-expanded="true"] { background: var(--rf-fill); }
 .rf-btn[aria-expanded="true"] { color: var(--rf-ink); }
-.rf-seg-ind {
-  position: absolute; z-index: 0; top: 0; bottom: 0; left: 0; width: 74px; border-radius: 999px;
-  background: var(--rf-fill-2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  transform: translateX(var(--x, 0px)); width: var(--w, 74px);
-  transition: transform 220ms var(--rf-spring), width 220ms var(--rf-spring);
-}
-/* the one spectral accent */
-.rf-seg-ind::after {
-  content: ""; position: absolute; left: 14px; right: 14px; bottom: 5px; height: 1px; border-radius: 1px;
-  background: var(--rf-spectrum); opacity: 0.95;
-  -webkit-mask: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
-  mask: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
-}
-.rf-seg.no-anim .rf-seg-ind { transition: none; }
 .rf-div { width: 1px; height: 18px; margin: 0 6px; background: var(--rf-line-2); flex: none; }
 .rf-btn.is-busy { color: var(--rf-ink); }
 .rf-btn.is-busy::after {
@@ -209,8 +192,6 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
   :root { --rf-edge: 18px; }
   .rf-dock { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); transform: none; }
   .rf-pill { width: 100%; max-width: 440px; }
-  .rf-seg { flex: 2; }
-  .rf-seg button { flex: 1; min-width: 0; padding: 0 10px; }
   .rf-btn { flex: 1; padding: 0 10px; }
   .rf-pop { left: 0 !important; right: 0; width: auto; margin: 0 auto; max-width: 440px; }
   .rf-hint { left: 50%; transform: translateX(-50%); bottom: calc(var(--rf-safe-b) + var(--rf-h) + 18px); white-space: nowrap; }
@@ -238,11 +219,6 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 .rf-ico-beam::before { content: ""; position: absolute; left: -4px; top: 13px; width: 48%; height: 2px; background: #fff; transform: rotate(-6deg); box-shadow: 0 0 6px rgba(255,255,255,.7); }
 .rf-ico-beam::after { content: ""; position: absolute; left: 46%; top: 6px; width: 60%; height: 18px; background: var(--rf-spectrum); clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 58%); opacity: .9; }
 .rf-ico-studio { background: radial-gradient(60% 90% at 30% 0%, rgba(255,255,255,.55), transparent 70%), radial-gradient(40% 80% at 85% 100%, rgba(255,255,255,.22), transparent 70%), #08080a; }
-.rf-opts--3 { grid-template-columns: repeat(3, 1fr); gap: 5px; }
-.rf-opts--3 .rf-opt { gap: 7px; padding: 7px; min-width: 0; }
-.rf-opts--3 .rf-row-t { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.rf-opts--3 .rf-opt-ico { height: 18px; border-radius: 5px; }
-.rf-ico-src i { position: absolute; left: 4px; right: 4px; top: 50%; height: 8px; margin-top: -4px; border-radius: 1px; background-repeat: no-repeat; }
 .rf-opt:focus-visible { outline: 2px solid var(--rf-line-2); outline-offset: 1px; }
 .rf-ico-dark { background: radial-gradient(70% 90% at 50% 50%, #1a1a1d, #030304); }
 .rf-ico-light { background: radial-gradient(70% 90% at 50% 40%, #f4f2ee, #d9d6d0); }
@@ -279,8 +255,6 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 .rf-ui.is-cam .rf-dock { transition: bottom 220ms var(--rf-ease); }
 .rf-cam { position: absolute; inset: 0; pointer-events: none; }
 .rf-cam > * { pointer-events: auto; }
-.rf-cam-checker { position: absolute; pointer-events: none; background: repeating-conic-gradient(#2a2a2e 0 25%, #1c1c1f 0 50%) 0 0 / 16px 16px; }
-.rf-root.is-light .rf-cam-checker { background: repeating-conic-gradient(#e9e6e1 0 25%, #f7f6f3 0 50%) 0 0 / 16px 16px; }
 
 /* viewfinder: the canvas draws only inside this frame (engine.setFrameAspect), the rest is scrim */
 .rf-vf { position: absolute; pointer-events: none !important; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 0 0 100vmax rgba(0, 0, 0, 0.32); transition: box-shadow 200ms var(--rf-ease); }
@@ -295,8 +269,6 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 .rf-vf.is-rec .rf-vf-c { border-color: #ff453a; }
 .rf-vf-size { position: absolute; right: 0; top: -20px; font: 400 10px var(--rf-mono); letter-spacing: 0.06em; color: var(--rf-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rf-vf-media { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; }
-.rf-vf-media.is-clear { background: repeating-conic-gradient(#2a2a2e 0 25%, #1c1c1f 0 50%) 0 0 / 16px 16px; }
-.rf-root.is-light .rf-vf-media.is-clear { background: repeating-conic-gradient(#e9e6e1 0 25%, #f7f6f3 0 50%) 0 0 / 16px 16px; }
 .rf-vf-flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
 .rf-vf-flash.is-on { animation: rf-flash 420ms var(--rf-ease) both; }
 @keyframes rf-flash { from { opacity: 0.85; } to { opacity: 0; } }
@@ -333,15 +305,14 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 .rf-shutter:active .rf-shutter-core { transform: scale(0.9); }
 .rf-shutter[data-mode="video"] { box-shadow: inset 0 0 0 3px #ff453a, 0 10px 30px -10px rgba(0, 0, 0, 0.7); }
 .rf-shutter[data-mode="video"] .rf-shutter-core { background: #ff453a; }
-.rf-shutter[data-mode="loop"] .rf-shutter-core { background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317171a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 2.5l2.5 2.5L17 7.5'/%3E%3Cpath d='M4.5 11V9.5a4.5 4.5 0 0 1 4.5-4.5h10.5'/%3E%3Cpath d='M7 21.5L4.5 19 7 16.5'/%3E%3Cpath d='M19.5 13v1.5a4.5 4.5 0 0 1-4.5 4.5H4.5'/%3E%3C/svg%3E") center / 24px no-repeat; }
 .rf-shutter.is-busy .rf-shutter-core { transform: scale(0.72); animation: rf-pulse 700ms ease-in-out infinite alternate; }
 .rf-shutter:focus-visible { outline-offset: 3px; }
 .rf-root.is-light .rf-shutter { box-shadow: inset 0 0 0 3px #17171a, 0 10px 30px -14px rgba(0, 0, 0, 0.35); }
-.rf-root.is-light .rf-shutter[data-mode="photo"] .rf-shutter-core, .rf-root.is-light .rf-shutter[data-mode="loop"] .rf-shutter-core { background-color: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.rf-root.is-light .rf-shutter[data-mode="photo"] .rf-shutter-core { background-color: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08); }
 .rf-root.is-light .rf-shutter[data-mode="video"] { box-shadow: inset 0 0 0 3px #ff453a, 0 10px 30px -14px rgba(0, 0, 0, 0.35); }
 .rf-cam-note { margin: 0; max-width: 340px; text-align: center; font-size: 11px; letter-spacing: 0.02em; color: var(--rf-ink-3); text-wrap: balance; }
 
-/* recording pill + busy pill (3dsvg's recording pill: dot, timer, stop) */
+/* recording pill (3dsvg's recording pill: dot, timer, stop) */
 .rf-cam-pill { display: flex; align-items: center; gap: 12px; border-radius: 999px; background: var(--rf-glass-pop); -webkit-backdrop-filter: var(--rf-blur); backdrop-filter: var(--rf-blur); box-shadow: inset 0 0 0 1px var(--rf-line), 0 12px 40px -12px rgba(0, 0, 0, 0.8); animation: rf-cam-in 220ms var(--rf-ease) both; }
 .rf-cam-rec { height: 48px; padding: 0 6px 0 18px; }
 .rf-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff453a; box-shadow: 0 0 10px rgba(255, 69, 58, 0.7); animation: rf-pulse 800ms ease-in-out infinite alternate; }
@@ -349,8 +320,6 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 .rf-rec-stop { display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 999px; background: #ff453a; color: #fff !important; font-size: 12px; font-weight: 600; transition: background-color 160ms var(--rf-ease); }
 .rf-rec-stop:hover { background: #ff5b52; }
 .rf-rec-stop i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
-.rf-cam-busy { width: min(320px, calc(100vw - 24px)); border-radius: 16px; }
-.rf-cam-busy .rf-prog { width: 100%; }
 
 /* preview sheet */
 .rf-sheet { width: min(520px, calc(100vw - 24px)); padding: 12px; border-radius: 20px; background: var(--rf-glass-pop); -webkit-backdrop-filter: var(--rf-blur); backdrop-filter: var(--rf-blur); box-shadow: inset 0 0 0 1px var(--rf-line), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px -20px rgba(0, 0, 0, 0.9); animation: rf-cam-in 240ms var(--rf-ease) both; }
@@ -397,3 +366,4 @@ button.rf-row:hover, .rf-row-hit:hover { background: var(--rf-fill); }
 @media (prefers-reduced-motion: reduce) {
   .rf-vf-flash { display: none; }
 }
+.rf-cam-round.is-spacer { visibility: hidden; }

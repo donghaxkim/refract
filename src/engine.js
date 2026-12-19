@@ -1,8 +1,8 @@
 /* Refract engine v2 — "clean" renderer.
- * Your logo is the prism: a light beam (white or a real source spectrum) (CPU-traced through the logo's 2D distance field, 48
- * wavelengths × 9 slices) enters, refracts, and leaves as a continuous rainbow fan. The logo itself is
+ * Your logo is the prism: a white light beam (CPU-traced through the logo's 3D solid, 56
+ * wavelengths × 5 slices) enters, refracts, and leaves as a continuous rainbow fan. The logo itself is
  * an analytically extruded SDF, raymarched deterministically: dark dielectric glass that refracts the
- * lit scene behind it, or studio chrome. No Monte-Carlo noise anywhere; frames only accumulate for
+ * lit scene behind it. No Monte-Carlo noise anywhere; frames only accumulate for
  * antialiasing and spectral smoothness while the image is still.
  * Zero dependencies (mp4-muxer is lazy-loaded only for MP4 export).
  */
@@ -43,14 +43,6 @@
   // vgpu interaction: pointer height swings the light along an arc, pointer width chooses where it strikes the logo.
   const AIM_ARC = 0.85, AIM_REACH = 0.72, AIM_LERP = 0.12, ORBIT_LERP = 0.08; // lerps are per 60 Hz frame (vgpu LAMP_AIM_LERP / CAMERA_ORBIT_LERP)
 
-  // CIE 1931 fit → linear sRGB (clamped), normalised so an even spread of N wavelengths sums to white
-  function g1(x, mu, s1, s2) { const t = (x - mu) / (x < mu ? s1 : s2); return Math.exp(-0.5 * t * t); }
-  function lamRGB(l) {
-    const X = 1.056 * g1(l, 599.8, 37.9, 31.0) + 0.362 * g1(l, 442.0, 16.0, 26.7) - 0.065 * g1(l, 501.1, 20.4, 26.2);
-    const Y = 0.821 * g1(l, 568.8, 46.9, 40.5) + 0.286 * g1(l, 530.9, 16.3, 31.1);
-    const Z = 1.217 * g1(l, 437.0, 11.8, 36.0) + 0.681 * g1(l, 459.0, 26.0, 13.8);
-    return [Math.max(0, 3.2406 * X - 1.5372 * Y - 0.4986 * Z), Math.max(0, -0.9689 * X + 1.8758 * Y + 0.0415 * Z), Math.max(0, 0.0557 * X - 0.2040 * Y + 1.0570 * Z)];
-  }
   // Zucconi's 6-bump spectral fit: smooth rainbow with real yellows/cyans (looks far better than clamped CIE)
   function zucconi(w) {
     const x = clamp((w - 400) / 300, 0, 1);
@@ -90,62 +82,9 @@
     return out;
   })();
 
-  // ───────────────────────────────────────── light sources (real spectra)
-  // Continuous sources weight the 56 beam bands by their spectral power; line sources trace one ribbon per emission line.
-  // Line data: NIST Handbook of Basic Atomic Spectroscopic Data (air wavelengths, nm; relative intensities as listed there,
-  // except Ne 540.1 nm: NIST lists 200, lowered to 60 to match how weak it looks in real neon discharge lamps).
-  // 'white' is the beam exactly as above (the vgpu palette, equal energy): its bands ARE BEAM_COLORS.
-  const planck = (lam, T) => { const l = lam * 1e-9; return 1 / (Math.pow(l, 5) * (Math.exp(1.4388e-2 / (l * T)) - 1)); };
-  const SOURCE_DEFS = {
-    white: { label: 'White', kind: 'cont', spd: null },
-    sun: { label: 'Sun', kind: 'cont', spd: (l) => { const f = clamp((l - 400) / 10, 0, 29.9999), i = Math.floor(f); return lerp(D65[i], D65[i + 1], f - i); } },
-    tungsten: { label: 'Tungsten', kind: 'cont', spd: (l) => planck(l, 2700) },
-    neon: { label: 'Neon', kind: 'lines', lines: [[540.056, 60], [585.249, 200], [588.190, 100], [594.483, 50], [597.553, 60], [603.000, 100], [607.434, 100], [609.616, 30], [614.306, 100], [616.359, 100], [621.728, 100], [626.650, 100], [633.443, 100], [638.299, 100], [640.225, 200], [650.653, 150], [659.895, 100], [667.828, 50], [692.947, 1000], [703.241, 300]] },
-    sodium: { label: 'Sodium', kind: 'lines', lines: [[498.281, 5], [568.820, 8], [588.995, 1000], [589.592, 500], [616.075, 3]] },
-    mercury: { label: 'Mercury', kind: 'lines', lines: [[404.656, 400], [435.833, 1000], [546.074, 500], [576.960, 50], [579.066, 60]] },
-  };
   const LUM = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-  /** One emission line's colour: the zucconi rainbow hue (a line is a single wavelength, so it takes the spectral hue rather than
-   *  the beam palette's white-balanced band colour, which leans magenta in the reds), more saturated, zucconi luminance; past the
-   *  fit's red/violet ends the brightness follows the eye's sensitivity so deep-red neon lines don't vanish. */
-  const ZUC_NORM = specNorm(400, 700, BEAM_WAVES);
-  const cieY1 = (l) => 0.821 * g1(l, 568.8, 46.9, 40.5) + 0.286 * g1(l, 530.9, 16.3, 31.1);
-  function lineRGB(l) {
-    const lc = clamp(l, 406, 678), z = zucconi(lc), n = ZUC_NORM; let c = [z[0] * n[0], z[1] * n[1], z[2] * n[2]];
-    // violet–blue end: zucconi's fit swings back towards red too early (Hg 435.8 read magenta, 404.7 pure blue); take CIE's hue there
-    const tv = clamp((465 - l) / 25, 0, 1), wv = tv * tv * (3 - 2 * tv);
-    if (wv > 0) { const q = lamRGB(l), k = LUM(c) / (LUM(q) || 1); c = c.map((v, i) => lerp(v, q[i] * k, wv)); }
-    const y0 = LUM(c), m = Math.min(c[0], c[1], c[2]) * 0.85; let s = c.map(v => v - m); const y1 = LUM(s) || 1;
-    s = s.map(v => v * y0 / y1);
-    const k = l === lc ? 1 : cieY1(l) / cieY1(lc);
-    return s.map(v => v * k);
-  }
-  function buildSource(id) {
-    const D = SOURCE_DEFS[id]; let bands;
-    if (!D.spd && D.kind === 'cont') bands = BEAM_COLORS;
-    else if (D.kind === 'cont') { const w = BEAM_COLORS.map(b => D.spd(b.lam)); const mx = Math.max(...w); bands = BEAM_COLORS.map((b, i) => ({ lam: b.lam, rgb: b.rgb.map(v => v * w[i] / mx) })); }
-    else bands = D.lines.slice().sort((a, b) => a[0] - b[0]).map(([lam, w]) => ({ lam, rgb: lineRGB(lam).map(v => v * w) }));
-    // normalise: the whole source is as bright as white (Σ luminance = BEAM_WAVES), keeping its colour cast
-    const tot = [0, 0, 0]; bands.forEach(b => { tot[0] += b.rgb[0]; tot[1] += b.rgb[1]; tot[2] += b.rgb[2]; });
-    // …but a saturated source (neon) is capped by its strongest channel, or it would bloom into a haze
-    let K = D.spd || D.kind === 'lines' ? BEAM_WAVES / LUM(tot) : 1;
-    if (K !== 1) K *= Math.min(1, 1.1 * BEAM_WAVES / (K * Math.max(tot[0], tot[1], tot[2])));
-    if (K !== 1) bands = bands.map(b => ({ lam: b.lam, rgb: b.rgb.map(v => v * K) }));
-    const color = D.spd || D.kind === 'lines' ? tot.map(v => v * K / BEAM_WAVES) : [1, 1, 1]; // integrated colour, luminance ≈ 1
-    const lums = bands.map(b => LUM(b.rgb)), lsum = lums.reduce((a, b) => a + b, 0);
-    let lamC = 0; bands.forEach((b, i) => { lamC += b.lam * lums[i] / lsum; });
-    const lams = bands.filter((b, i) => lums[i] > lsum * 0.004).map(b => b.lam);
-    let lo = Math.min(...lams), hi = Math.max(...lams);
-    lo = Math.min(lo, 420); hi = Math.max(hi, 680); // route probe: white's span (420/550/680, as main) ∪ the source's own lines
-    // shader: 0 = white (original path), 1 = continuous (SPD table), 2 = lines (inverse-CDF sampled by luminance)
-    const mode = !D.spd && D.kind === 'cont' ? 0 : (D.kind === 'cont' ? 1 : 2);
-    const spd = new Float32Array(31).fill(1), lines = new Float32Array(48);
-    if (mode === 1) { const v = []; for (let i = 0; i <= 30; i++) v.push(D.spd(400 + i * 10)); const mx = Math.max(...v); v.forEach((x, i) => { spd[i] = x / mx; }); }
-    let lineN = 0;
-    if (mode === 2) { let acc = 0; bands.forEach((b, i) => { if (lineN >= 24) return; acc += lums[i] / lsum; lines[lineN * 2] = b.lam; lines[lineN * 2 + 1] = Math.min(acc, 1); lineN++; }); lines[lineN * 2 - 1] = 1.0001; }
-    return { id, label: D.label, kind: D.kind, bands, color, lamC: mode ? lamC : 550, lo, hi, mode, spd, lines, lineN };
-  }
-  const SOURCES = {}; for (const id in SOURCE_DEFS) SOURCES[id] = buildSource(id);
+  // The light is white: equal energy across the visible band, the beam palette above. The route probe samples 420 / 550 / 680 nm.
+  const SPAN_LO = 420, SPAN_HI = 680;
 
   // ───────────────────────────────────────── studio surfaces (fixed in the world): back wall, floor, and a curved cove between them
   const WALL_Z = -1.3, FLOOR_Y = -1.02, COVE_R = 0.55, COVE_Y = FLOOR_Y + COVE_R, COVE_Z = WALL_Z + COVE_R;
@@ -155,7 +94,6 @@
   const POOL = [40, 9, 6, 0.16]; // dark theme: soft pool around a landing (× core width along, × slit height, its softness, share of the light)
   const ENTRY_K = 0.8;            // pool where an incoming beam rises out of the floor, relative to a full landing
   const CAUSTIC_GAIN = [0.035, 0.05]; // dark, light: share of a band's beam brightness that shows where it lands
-  const LINE_LIGHT_K = 3.5;       // light theme: thin, saturated emission-line beams wash out on the paper wall, so they get more power there
 
   // ───────────────────────────────────────── shaders
   const VERT = `#version 300 es
@@ -221,7 +159,7 @@
   void main(){ float r = abs(vV); float f = exp(-3.4*r*r)*(1.0-smoothstep(0.62,1.0,r)); o = vec4(vCol*f, 0.0); }`;
 
   // caustic: where each wavelength's exit ray lands, one splat per band. A splat is that band's slit-shaped beam footprint swept
-  // across to its neighbours (erf partition of unity → a seamless band for continuous light, separate stripes for lines)
+  // across to its neighbours (erf partition of unity → a seamless band for continuous light, separate stripes for the floor pool's single colour)
   const CAUSTIC_VERT = `#version 300 es
   layout(location=0) in vec3 aPos; layout(location=1) in vec2 aT; layout(location=2) in vec4 aSeg; layout(location=3) in vec3 aCol; layout(location=4) in vec3 aShape;
   uniform mat4 uVP; out vec2 vT; out vec4 vSeg; out vec3 vCol; out vec3 vShape;
@@ -297,24 +235,15 @@
   uniform vec2 uRes, uJitter, uCenter; uniform float uLamOffset;
   uniform mat3 uRotT; uniform mat4 uVP; uniform float uCamDist, uTanFov;
   uniform vec3 uBox; uniform float uDepth, uBevel, uInflate, uMaxInset;
-  uniform int uMaterial; uniform float uIor, uCauchyB; uniform vec3 uAbsorb; uniform float uBgDepth, uEnvThrough;
-  uniform vec3 uChromeTint; uniform float uSpectral;
+  uniform float uIor, uCauchyB; uniform vec3 uAbsorb; uniform float uBgDepth, uEnvThrough;
   uniform int uLightCount; uniform vec3 uLD[6]; uniform vec3 uLT[6]; uniform vec3 uLB[6]; uniform vec2 uLS[6]; uniform vec3 uLC[6]; uniform int uLK[6];
-  uniform float uAmbient, uHorizon; uniform vec3 uUp; uniform vec3 uSpecNorm; uniform float uSky, uGround, uSceneFloor; uniform int uDebug;
-  // light source, compiled in as SRC_MODE (see glassFrag): 0 white (the plain path), 1 continuous SPD, 2 emission lines
-  uniform int uLineN; uniform float uSpd[31]; uniform vec2 uLines[24];
+  uniform float uAmbient, uHorizon; uniform vec3 uUp; uniform vec3 uSpecNorm; uniform int uDebug;
   ${COMMON}
   vec3 bump3(vec3 x, vec3 y){ vec3 r = 1.0 - x*x; return clamp(r - y, 0.0, 1.0); }
   vec3 zucconi(float w){ float x = clamp((w-400.0)/300.0, 0.0, 1.0);
     return bump3(vec3(3.54585104,2.93225262,2.41593945)*(x-vec3(0.69549072,0.49228336,0.27699880)), vec3(0.02312639,0.15225084,0.52607955))
          + bump3(vec3(3.90307140,3.21182957,3.96587128)*(x-vec3(0.11748627,0.86755042,0.66077860)), vec3(0.84897130,0.88445281,0.73949448)); }
   vec3 specW(float l){ return zucconi(l)*uSpecNorm; }
-#if SRC_MODE == 1
-  float spdAt(float l){ float f = clamp((l-400.0)/10.0, 0.0, 29.999); int i = int(f); return mix(uSpd[i], uSpd[i+1], f-float(i)); }
-#endif
-#if SRC_MODE == 2
-  float lineAt(float u){ float l = uLines[0].x; for (int i=0;i<24;i++){ if (i>=uLineN) break; l = uLines[i].x; if (u <= uLines[i].y) break; } return l; }
-#endif
   ${SOLID}
   vec2 fieldS(vec2 p){
     vec2 st = clamp(toUv(p),0.0,1.0)*uFieldSize - 0.5; vec2 i = floor(st); vec2 f = st - i;
@@ -347,11 +276,6 @@
   vec3 env(vec3 d){
     float up = dot(d,uUp);
     vec3 c = vec3(uAmbient*(0.25+0.75*clamp(up*0.5+0.5,0.0,1.0))) + vec3(uHorizon*exp(-abs(up)*9.0));
-    if (uSky > 0.0){ // chrome studio: graded sky above, dark ground below, a crisp bright horizon between
-      float sky = mix(0.05, 0.9, pow(clamp(up,0.0,1.0), 0.7));
-      float edge = smoothstep(-0.012, 0.012, up);
-      c += uSky*(mix(vec3(uGround), vec3(sky), edge) + vec3(3.2)*exp(-abs(up-0.018)*160.0));
-    }
     for (int i=0;i<6;i++){
       if (i>=uLightCount) break;
       float cz = dot(d, uLD[i]); if (cz <= 0.03) continue;
@@ -385,19 +309,10 @@
     vec3 R = env(reflect(rd,n));
     vec3 col = R*F + panelHighlight(R, ci);
     vec3 acc = vec3(0.0), wsum = vec3(0.0);
-#if SRC_MODE == 2
-    vec3 accY = vec3(0.0); float wY = 0.0;
-#endif
     const int K = 6;
     for (int k=0;k<K;k++){
       float lam = 400.0 + 300.0*fract((float(k)+0.5)/float(K) + uLamOffset);
-#if SRC_MODE == 2
-      lam = lineAt(fract((float(k)+0.5)/float(K) + uLamOffset)); // importance-sampled emission lines
-#endif
       vec3 w = specW(lam);
-#if SRC_MODE == 1
-      w *= spdAt(lam);
-#endif
       float nl = iorAt(lam);
       vec3 dir = refract(rd, n, 1.0/nl);
       vec3 pos = p - n*0.0012; float thr = 1.0-F; vec3 L = vec3(0.0); vec3 trans = vec3(1.0);
@@ -419,36 +334,8 @@
       // heading into instead of dropping it to black (this was the source of the dark blotches on detailed logos)
       if (thr > 0.02) L += thr*trans*(scene(projUv(pos + dir*uBgDepth)) + env(dir)*uEnvThrough);
       acc += L*w; wsum += w;
-#if SRC_MODE == 2
-      { float y = dot(w, vec3(0.2126,0.7152,0.0722)); accY += L*y; wY += y; }
-#endif
     }
-#if SRC_MODE == 2
-    // a channel the lines barely reach falls back to the grey-weighted average: no colour cast on the backdrop
-    { float e = 0.15*max(wsum.r, max(wsum.g, wsum.b)); return col + (acc + accY/max(wY,1e-4)*e)/max(wsum + e, vec3(1e-4)); }
-#endif
     return col + acc/max(wsum, vec3(0.1));
-  }
-  vec3 shadeChrome(vec3 p, vec3 n, vec3 rd){
-    vec3 r = reflect(rd, n); if (dot(r,n) < 0.0) r = reflect(r,n);
-    float ci = clamp(-dot(rd,n),0.0,1.0);
-    vec3 F0 = uChromeTint; vec3 Fm = F0 + (1.0-F0)*pow(1.0-ci,5.0);
-    vec3 sdir = r, sn = n, extra = vec3(1.0); float t2;
-    vec3 ro2 = p + n*0.003; vec2 bh = boxHit(ro2, r);
-    if (bh.y > 0.0 && marchOut(ro2, r, max(bh.x,0.006), bh.y, t2, false) && t2 > 0.012){
-      vec3 p2 = ro2 + r*t2; vec3 n2 = normalAt(p2); float c2 = clamp(-dot(r,n2),0.0,1.0);
-      extra = F0 + (1.0-F0)*pow(1.0-c2,5.0); sdir = reflect(r,n2); sn = n2;
-    }
-    vec3 tg = sdir - sn*dot(sdir,sn); float tl = length(tg); tg = tl > 1e-4 ? tg/tl : vec3(0.0);
-    vec3 acc = vec3(0.0), wsum = vec3(0.0);
-    for (int k=0;k<6;k++){
-      float lam = 400.0 + 300.0*fract((float(k)+0.5)/6.0 + uLamOffset);
-      vec3 d = normalize(sdir + tg*((lam-550.0)/145.0)*uSpectral);
-      vec3 w = specW(lam); acc += env(d)*w; wsum += w;
-    }
-    vec3 L = acc/max(wsum, vec3(0.1));
-    L += max(scene(projUv(p + r*0.5)) - uSceneFloor, 0.0)*0.9; // only the beam glints on the metal, not the wall behind it
-    return L*Fm*extra;
   }
   void main(){
     vec2 ndc = (gl_FragCoord.xy + uJitter)/uRes*2.0 - 1.0 - uCenter;
@@ -463,7 +350,7 @@
     // neighbour (n = 0) marks a silhouette, where the spread is largest. Reflection turns twice as fast as the normal.
     gSpread = min(2.0*length(fwidth(n)), 0.5);
     if (hit){
-      c = uMaterial == 0 ? shadeGlass(p, n, rd) : shadeChrome(p, n, rd);
+      c = shadeGlass(p, n, rd);
       if (uDebug == 1) c = n*0.5+0.5;
       if (uDebug == 2) c = vec3(fract(p.z*40.0), mapB(p)*500.0+0.5, -mapB(p)*500.0);
       if (uDebug == 3) c = vec3(gLost, 0.0, 0.0) * 4.0; // red = light dropped (rendered black)
@@ -474,8 +361,6 @@
     outColor = mix(prev, cur, uBlend);
   }`;
 
-  // the glass shader per light-source mode: white compiles exactly the plain path, other sources add their spectral weighting
-  const glassFrag = (mode) => GLASS_FRAG.replace('#version 300 es', '#version 300 es\n#define SRC_MODE ' + (mode | 0));
 
   const BLOOM_PRE = `#version 300 es
   precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uSrc; uniform vec2 uTexel; uniform float uThreshold;
@@ -546,20 +431,6 @@
         { az: 0, el: 22, w: 80, h: 34, i: 0.22, kind: 1, rot: 0, col: [1, 1, 1] },
         { az: 170, el: 10, w: 2.4, h: 85, i: 5, kind: 0, rot: 0, col: [1, 1, 1] },
         { az: 180, el: -40, w: 120, h: 30, i: 0.3, kind: 1, rot: 0, col: [1, 0.97, 0.94] },
-      ],
-    },
-    chrome: {
-      shape: { depth: 0.15, bevel: 0.15, inflate: 0.8 },
-      tint: [0.96, 0.96, 0.97], spectral: 0.0, sky: 1,
-      ambient: 0.0, horizon: 0.0, bg: [0.0035, 0.0035, 0.004],
-      exposure: 1.0, bloom: 0.45, vignette: 0.32,
-      lights: [
-        { az: -62, el: 15, w: 4, h: 95, i: 5, kind: 0, rot: -6, col: [0.9, 0.95, 1.0] },
-        { az: 66, el: 22, w: 3, h: 85, i: 4.2, kind: 0, rot: 12, col: [1, 1, 1] },
-        { az: 0, el: 72, w: 140, h: 26, i: 0.0, kind: 1, rot: 0, col: [1, 1, 1] },
-        { az: 8, el: 6, w: 2.4, h: 100, i: 3.0, kind: 0, rot: 30, col: [1, 1, 1] },
-        { az: 0, el: -28, w: 150, h: 4, i: 1.4, kind: 0, rot: 0, col: [1, 0.98, 0.95] },
-        { az: 180, el: 0, w: 4, h: 90, i: 4, kind: 0, rot: 0, col: [1, 1, 1] },
       ],
     },
   };
@@ -666,7 +537,7 @@
       return -1; }
     marchIn(o, d) { let t = 0; for (let i = 0; i < 400; i++) { const v = -this.sdf(o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t); if (v < 0.0007) return t; t += Math.max(v * 0.6, 0.0006); if (t > 4) return -1; } return -1; }
     /** World-space ray → polyline [[x,y,z, sinceExit, total, energy], …] in WORLD space. R = object rotation rows. */
-    trace(ow, dw, lam, mirror, R) {
+    trace(ow, dw, lam, R) {
       const toObj = (v) => mulT(R, v), toW = (v) => mul(R, v);
       let p = toObj(ow), v = toObj(dw); const nl = iorAt(lam);
       const pts = []; let total = 0, since = 0, exited = false, energy = 1;
@@ -676,7 +547,6 @@
         const t = this.marchOut(p, v); if (t < 0) break;
         p = [p[0] + v[0] * t, p[1] + v[1] * t, p[2] + v[2] * t]; total += t; if (exited) since += t; push(p);
         const n = this.n(p[0], p[1], p[2]);
-        if (mirror) { const dn = dot3(v, n); v = [v[0] - 2 * dn * n[0], v[1] - 2 * dn * n[1], v[2] - 2 * dn * n[2]]; p = add3(p, n, 0.003); energy *= 0.92; exited = true; since = 0; pts[pts.length - 1][5] = energy; continue; }
         let r = refract3(v, n, 1 / nl);
         if (!r) { const dn = dot3(v, n); v = [v[0] - 2 * dn * n[0], v[1] - 2 * dn * n[1], v[2] - 2 * dn * n[2]]; p = add3(p, n, 0.003); continue; }
         energy *= fresnelT(-dot3(v, n), 1, nl); // part of the light is reflected at the surface it enters
@@ -779,7 +649,7 @@
       this.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       this.p = {
         bg: program(gl, VERT, BG_FRAG), beam: program(gl, BEAM_VERT, BEAM_FRAG),
-        glass: program(gl, VERT, glassFrag(0)), over: program(gl, BEAM_OVER_VERT, BEAM_OVER_FRAG), caustic: program(gl, CAUSTIC_VERT, CAUSTIC_FRAG), pre: program(gl, VERT, BLOOM_PRE), down: program(gl, VERT, BLOOM_DOWN), up: program(gl, VERT, BLOOM_UP), comp: program(gl, VERT, COMPOSITE),
+        glass: program(gl, VERT, GLASS_FRAG), over: program(gl, BEAM_OVER_VERT, BEAM_OVER_FRAG), caustic: program(gl, CAUSTIC_VERT, CAUSTIC_FRAG), pre: program(gl, VERT, BLOOM_PRE), down: program(gl, VERT, BLOOM_DOWN), up: program(gl, VERT, BLOOM_UP), comp: program(gl, VERT, COMPOSITE),
       };
       // fullscreen triangle
       this.quadVao = gl.createVertexArray(); gl.bindVertexArray(this.quadVao);
@@ -804,7 +674,7 @@
       this.field = null; this.fi = { size: 1, extent: [0.5, 0.5], maxInset: 0.05, blurInset: 0.05 };
       this.beam = new Beam3D();
 
-      this.material = 'glass'; this.shape = { thickness: 0.5, roundness: 0.65 }; this.theme = 'light'; this.lightMode = 'beam'; this.source = 'white'; this._src = SOURCES.white; this.room = true; this.envYaw = 0; this.envYawT = 0;
+      this.shape = { thickness: 0.5, roundness: 0.65 }; this.theme = 'light'; this.lightMode = 'beam'; this.room = true; this.envYaw = 0; this.envYawT = 0;
       this.listeners = {};
       this.time = 0; this.frame = 0; this.samples = 0; this.paused = false;
       this.pointer = null; this.lastPointerT = -1e9;
@@ -852,13 +722,8 @@
     getTheme() { return this.theme; }
     setLightMode(m) { if (m !== 'beam' && m !== 'studio') return; if (m === this.lightMode) return; this.lightMode = m; this._applyLook(); this._dirty = true; }
     getLightMode() { return this.lightMode; }
-    /** Light source spectrum: 'white' (equal energy, default), 'sun' (D65), 'tungsten' (2700 K), 'neon', 'sodium', 'mercury'. */
-    setLightSource(id) { if (!SOURCES[id] || id === this.source) return; this.source = id; this._src = SOURCES[id]; this._applyLook(); this._bestAng = null; this._dirty = true; }
-    getLightSource() { return this.source; }
     /** Studio room: true (default) = the rainbow lands on a wall / cove / floor sweep; false = the plain wall, beams fade out. */
     setRoom(v) { v = v !== false; if (v === this.room) return; this.room = v; this._dirty = true; }
-    setMaterial(m) { if (m !== 'glass' && m !== 'chrome') return; if (m === this.material) return; this.material = m; this._applyLook(); this._dirty = true; }
-    getMaterial() { return this.material; }
     setPointer(x, y) {
       if (x == null || y == null) { this.pointer = null; return; }
       if (this.lastPointerT < -1e8 && this.target.off == null) this.target.off = this.aimOff || 0;
@@ -876,7 +741,6 @@
     resetRotation() { this.rot.reset = true; this.rot.vy = 0; this.rot.vp = 0; }
     togglePause(v) { this.paused = typeof v === 'boolean' ? v : !this.paused; return this.paused; }
     cancelRender() { this._cancel = true; }
-    captureStream(fps = 60) { return this.canvas.captureStream ? this.canvas.captureStream(fps) : null; }
     resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2); const r = this.canvas.getBoundingClientRect();
       const w = Math.max(2, Math.round((r.width || 800) * dpr)), h = Math.max(2, Math.round((r.height || 600) * dpr));
@@ -894,12 +758,12 @@
     /** True alpha output: black backdrop, alpha from coverage/light. Flatter: the glass can't refract the page behind the canvas. */
     setTransparent(v) { v = !!v; if (v === !!this.transparent) return; this.transparent = v; this._syncBg(); this._dirty = true; }
     _syncBg() {
-      const gl = this.gl, u = this.p.glass.u, T = THEMES[this.theme];
+      const T = THEMES[this.theme];
       this._bgLin = null; this._bgGain = null; this._bloomTh = 0;
       this._pageDisp = null;
-      if (this.transparent) { const L = LOOKS[this.material], ex = L.exposure * T.exposure * (T.mode ? 1 / L.exposure : 1); this._bgLin = T.bg.slice(); this._pageDisp = toneMapJS(T.bg.map(v => v * ex), T.tone).map(v => v + 1 / 255); }
+      if (this.transparent) { const L = LOOKS.glass, ex = L.exposure * T.exposure * (T.mode ? 1 / L.exposure : 1); this._bgLin = T.bg.slice(); this._pageDisp = toneMapJS(T.bg.map(v => v * ex), T.tone).map(v => v + 1 / 255); }
       else if (this._bgSrgb) {
-        const L = LOOKS[this.material], ex = L.exposure * T.exposure * (T.mode ? 1 / L.exposure : 1);
+        const L = LOOKS.glass, ex = L.exposure * T.exposure * (T.mode ? 1 / L.exposure : 1);
         const tgt = this._bgSrgb.map(v => clamp(v, 0, 1));
         // light theme: keep the wall at the theme's natural level (Neutral's linear range, where the glass and beam read) and lift the
         // display to the page colour with a small gain; dark/mid colours are solved directly
@@ -909,9 +773,6 @@
         this._bgLin = lin; this._bgGain = tgt.map((v, i) => got[i] > 1e-4 ? clamp(v / got[i], 0.5, 1.3) : 1);
         const mx = Math.max(lin[0], lin[1], lin[2]); this._bloomTh = Math.max(0.75, mx * 1.3 / 0.3);
       }
-      gl.useProgram(this.p.glass.p);
-      const base = T.mode ? 0.95 : 0.0, mx = this._bgLin ? Math.max(this._bgLin[0], this._bgLin[1], this._bgLin[2]) : 0;
-      gl.uniform1f(u.uSceneFloor, this._bgLin && !this.transparent ? Math.max(base, mx * 1.25) : base);
     }
     /** Stop the render loop entirely (no rAF, no CPU beam tracing). The last frame stays on the canvas. */
     suspend() { if (this._suspended) return; this._suspended = true; cancelAnimationFrame(this._raf); }
@@ -955,23 +816,15 @@
     }
     _resizeMain() { const [w, h] = this._internal(); if (this.main.scene && this.main.w === w && this.main.h === h) return; this._free(this.main); this.main = this._pipe(w, h); this._dirty = true; }
     _applyLook() {
-      this._glassFor(this._src.mode);
-      const gl = this.gl, L = LOOKS[this.material], u = this.p.glass.u, fi = this.fi;
-      this._lookGen = (this._lookGen || 0) + 1; // shape / material / source / logo changed (rest pose cache)
+      const gl = this.gl, L = LOOKS.glass, u = this.p.glass.u, fi = this.fi;
+      this._lookGen = (this._lookGen || 0) + 1; // shape / theme / light / logo changed (rest pose cache)
       gl.useProgram(this.p.glass.p);
-      gl.uniform1i(u.uMaterial, this.material === 'glass' ? 0 : 1);
       gl.uniform1f(u.uIor, GLASS_IOR);
       gl.uniform3fv(u.uAbsorb, L.absorb || [0, 0, 0]); gl.uniform1f(u.uBgDepth, L.bgDepth || 0.3);
-      gl.uniform3fv(u.uChromeTint, L.tint || [1, 1, 1]); gl.uniform1f(u.uSpectral, L.spectral || 0);
-      gl.uniform1f(u.uSky, L.sky ? (THEMES[this.theme].mode ? 0.62 : 0.8) : 0); gl.uniform1f(u.uGround, THEMES[this.theme].mode ? 0.02 : 0.006); gl.uniform1f(u.uSceneFloor, THEMES[this.theme].mode ? 0.95 : 0.0);
       const T = THEMES[this.theme], studio = this.lightMode === 'studio';
-      const chromeM = this.material === 'chrome';
-      gl.uniform1f(u.uAmbient, chromeM ? (T.mode ? 0.05 : 0.0) : (T.ambient != null ? T.ambient : (studio ? L.ambient * 3 : L.ambient))); gl.uniform1f(u.uHorizon, chromeM ? 0 : (T.mode ? 0.5 : L.horizon)); gl.uniform3fv(u.uSpecNorm, SPEC_NORM_SHADER);
+      gl.uniform1f(u.uAmbient, T.ambient != null ? T.ambient : (studio ? L.ambient * 3 : L.ambient)); gl.uniform1f(u.uHorizon, T.mode ? 0.5 : L.horizon); gl.uniform3fv(u.uSpecNorm, SPEC_NORM_SHADER);
       gl.uniform1f(u.uEnvThrough, T.mode ? (studio ? 0.25 : 0.08) : (studio ? 0.75 : (L.envThrough || 0)));
       gl.uniform1f(u.uCauchyB, GLASS_CAUCHY_B);
-      const src = this._src;
-      if (src.mode === 1) gl.uniform1fv(u.uSpd, src.spd); if (src.mode === 2) { gl.uniform1i(u.uLineN, src.lineN); gl.uniform2fv(u.uLines, src.lines); }
-      const tint = studio && src.mode ? src.color : [1, 1, 1]; // studio: the key lights take the source's colour
       const S = this.shape, th = S.thickness, ro = S.roundness;
       const depth = clamp(L.shape.depth * Math.pow(2, (th - 0.5) * 2.4), 0.012, Math.max(fi.maxInset * (1.6 + 3.4 * th), 0.05));
       const bevelMax = Math.min(depth * 0.98, Math.max(fi.maxInset * 0.72, 0.004)); // keep the surface off the stroke's centre ridge
@@ -991,15 +844,9 @@
         const az = l.az * DEG, el = l.el * DEG; const d = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)];
         let t = cross([0, 1, 0], d); if (Math.hypot(...t) < 1e-3) t = [1, 0, 0]; t = norm3(t); const b = norm3(cross(d, t));
         const r = (l.rot || 0) * DEG, cr = Math.cos(r), sr = Math.sin(r);
-        return { d, t: [t[0] * cr + b[0] * sr, t[1] * cr + b[1] * sr, t[2] * cr + b[2] * sr], b: [-t[0] * sr + b[0] * cr, -t[1] * sr + b[1] * cr, -t[2] * sr + b[2] * cr], hs: [l.w * 0.5 * DEG, l.h * 0.5 * DEG], c: l.col.map((v, ci) => v * tint[ci] * l.i * (this.lightMode === 'studio' ? 1.5 : 1) * (this.material === 'chrome' ? 1 : THEMES[this.theme].lightK)), k: l.kind };
+        return { d, t: [t[0] * cr + b[0] * sr, t[1] * cr + b[1] * sr, t[2] * cr + b[2] * sr], b: [-t[0] * sr + b[0] * cr, -t[1] * sr + b[1] * cr, -t[2] * sr + b[2] * cr], hs: [l.w * 0.5 * DEG, l.h * 0.5 * DEG], c: l.col.map((v) => v * l.i * (this.lightMode === 'studio' ? 1.5 : 1) * THEMES[this.theme].lightK), k: l.kind };
       });
       if (this._bgSrgb !== undefined || this.transparent) this._syncBg();
-    }
-    /** Switch the glass program to the light source's variant (compiled on first use; uniforms are re-applied by _applyLook). */
-    _glassFor(mode) {
-      const G = this._glassP || (this._glassP = { 0: this.p.glass });
-      if (!G[mode]) G[mode] = program(this.gl, VERT, glassFrag(mode));
-      this.p.glass = G[mode];
     }
     _insetCam(W, H) { // CSS-size based framing: centre in free area, fit width on portrait screens
       if (this._vf) return this._vfCam(W, H); // camera viewfinder
@@ -1015,15 +862,15 @@
       const o = [perp[0] * off - dir[0] * 6, perp[1] * off - dir[1] * 6, 0];
       return { o, dir, perp };
     }
-    /** How widely the line at offset o splits the source's span (higher = wider, brighter fan); -Infinity = the colours don't
-     *  share one coherent route through the logo. White probes 420 / 550 / 680 nm; other sources their own span. */
+    /** How widely the line at offset o splits the light (higher = wider, brighter fan); -Infinity = the colours don't
+     *  share one coherent route through the logo. Probes 420 / 550 / 680 nm. */
     _routeScore(ang, R, o) {
-      const lo = this._src.lo, hi = this._src.hi;
+      const lo = SPAN_LO, hi = SPAN_HI;
       const last = (P) => { const a = P[P.length - 1], b = P[P.length - 2]; return norm3([a[0] - b[0], a[1] - b[1], a[2] - b[2]]); };
       const { o: org, dir } = this._beamRays(ang, o);
-      const a = this.beam.trace(org, dir, lo, false, R); if (a.length < 4) return -Infinity;
-      const b = this.beam.trace(org, dir, hi, false, R); if (b.length !== a.length) return -Infinity;
-      const m = this.beam.trace(org, dir, (lo + hi) / 2, false, R); if (m.length !== a.length) return -Infinity; // one coherent route for all colours
+      const a = this.beam.trace(org, dir, lo, R); if (a.length < 4) return -Infinity;
+      const b = this.beam.trace(org, dir, hi, R); if (b.length !== a.length) return -Infinity;
+      const m = this.beam.trace(org, dir, (lo + hi) / 2, R); if (m.length !== a.length) return -Infinity; // one coherent route for all colours
       const d = Math.acos(clamp(dot3(last(a), last(b)), -1, 1)) * FAN_K;
       const e = Math.min(a[a.length - 1][5], b[b.length - 1][5]);
       return Math.min(d, 0.22) * e - Math.abs(o) * 0.01 - (a.length - 4) * 0.012;
@@ -1036,7 +883,7 @@
     }
     /** Pick the line through the logo whose exit spectrum is widest (hollow / symmetric logos cancel dispersion). */
     _bestOffset(ang, R, cur = this._bestOff) {
-      if (!this.beam.ok || this.material === 'chrome') return 0.06;
+      if (!this.beam.ok) return 0.06;
       const S = this._routeScan(ang, R), ext = S.ext;
       let best = 0.06, bestScore = -1, curScore = -1;
       S.offs.forEach((o, i) => {
@@ -1061,7 +908,7 @@
      *  studio floor / wall in view wins; if none does, the first that splits the light.
      *  Cached per look / logo / spin. */
     _restPose() {
-      const pref = this._restAng; if (!this.beam.ok || this.material === 'chrome' || !this.field) return pref;
+      const pref = this._restAng; if (!this.beam.ok || !this.field) return pref;
       const r = this.rot; if (this._restC && r.drag) return this._restC.ang; // being spun: keep the last choice
       const key = [this._lookGen, this.field.size, pref, r.yaw.toFixed(2), r.pitch.toFixed(2), this.room ? 1 : 0].join('|');
       if (this._restC && this._restC.key === key) return this._restC.ang;
@@ -1069,7 +916,7 @@
       const lands = (a, S) => { // the best line's mid-band ray reaches a surface while still bright, inside the default framing
         if (!this.room) return true;
         let bi = 0; S.scores.forEach((v, i) => { if (v > S.scores[bi]) bi = i; });
-        const { o, dir } = this._beamRays(a, S.offs[bi]); const P = this.beam.trace(o, dir, (this._src.lo + this._src.hi) / 2, false, R);
+        const { o, dir } = this._beamRays(a, S.offs[bi]); const P = this.beam.trace(o, dir, (SPAN_LO + SPAN_HI) / 2, R);
         this._clipEntry(P); const h = this._clipToSurfaces(P);
         return !!h && h.q[3] > 0 && this._fall(h.q) > 0.08 && Math.abs(h.p[0]) < 1.9;
       };
@@ -1092,13 +939,11 @@
     _buildBeam(ang, R, surf = this.room && !this.transparent) { // surf: clip to / light up the studio room (off for transparent output)
       // no logo yet: draw no beam (it would cross the whole frame untouched), so the beam and the glass appear together
       if (!this.beam.ok) { this._causticArr = new Float32Array(0); return new Float32Array(0); }
-      const mirror = this.material === 'chrome', T = THEMES[this.theme];
-      const src = this._src, lines = src.kind === 'lines' && !mirror, bands = src.bands; // white: bands === BEAM_COLORS
-      // emission lines: one thin ribbon per line (no slicing: parallel copies of a line would read as a wide band, not a line)
-      const waves = mirror ? 1 : bands.length, S = mirror || lines ? 1 : BEAM_SLICES;
-      const V = []; const I0 = (mirror ? 5.5 : 5.0) * T.beamK * (lines && T.mode ? LINE_LIGHT_K : 1);
-      const w0 = BEAM_WIDTH * 0.5 * (lines && !T.mode ? 0.75 : 1); // dark theme: lines get a slightly finer slit so neighbouring lines separate
-      const base = I0 / 1.4 / (mirror ? 1 : BEAM_WAVES); // band colours carry the source's power; Σ luminance = BEAM_WAVES
+      const T = THEMES[this.theme], bands = BEAM_COLORS;
+      const waves = bands.length, S = BEAM_SLICES;
+      const V = []; const I0 = 5.0 * T.beamK;
+      const w0 = BEAM_WIDTH * 0.5;
+      const base = I0 / 1.4 / BEAM_WAVES; // Σ luminance of the bands = BEAM_WAVES
       // Gaussian profile across the finite beam (as vgpu's normalizedProfileWeights): weights sum to 1
       const prof = [], wt = [];
       for (let s = 0; s < S; s++) { const p = S === 1 ? 0 : -1 + 2 * s / (S - 1); prof.push(p); wt.push(Math.exp(-BEAM_EDGE * p * p)); }
@@ -1109,44 +954,41 @@
         const { o, dir } = this._beamRays(ang, off0 + prof[s] * BEAM_HALF);
         const paths = []; let entry = null; const tot = [0, 0, 0];
         for (let k = 0; k < waves; k++) {
-          const bc = mirror ? { lam: src.lamC, rgb: src.color } : bands[k];
-          const P = this.beam.trace(o, dir, bc.lam, mirror, R);
+          const bc = bands[k];
+          const P = this.beam.trace(o, dir, bc.lam, R);
           const e = surf ? this._clipEntry(P) : null; if (e && !entry) entry = e; // light from below the floor rises out of it
           paths.push({ P, rgb: bc.rgb, hit: surf ? this._clipToSurfaces(P) : null }); // ribbons end where the light lands
           tot[0] += bc.rgb[0]; tot[1] += bc.rgb[1]; tot[2] += bc.rgb[2];
         }
         const sb = base * wt[s] / wsum; // this slice's share of the light
         if (surf) { // every slice lands, with its share of the light
-          caustics.push(this._buildCaustic(paths, sb, w0, lines || mirror));
+          caustics.push(this._buildCaustic(paths, sb, w0, false));
           // where the incoming (still white) beam rises out of the floor: one soft pool for the whole beam (the centre slice carries
           // all of it, so the slices don't print as parallel stripes)
           if (entry && s === mid) caustics.push(this._buildCaustic([{ rgb: tot.map(v => v * ENTRY_K), hit: entry }], base, w0, true));
         }
         const ref = paths[waves >> 1].P; // one subdivision per segment index for every wavelength → no T-junction steps
         const nRef = (i, A) => { const P = (ref.length === A.length ? ref : A); const a = P[i], b = P[i + 1]; return Math.max(4, Math.min(48, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.12))); };
-        // emission lines: separate ribbons, never a sheet (or a shared density) between them. Continuous light: a sheet only joins
-        // neighbours on the same route, decided SEGMENT BY SEGMENT (Q[k][i]: bands k and k+1 on segment i). Every colour shares the
+        // a sheet only joins neighbours on the same route, decided SEGMENT BY SEGMENT (Q[k][i]: bands k and k+1 on segment i). Every colour shares the
         // incoming beam, so neighbours that only part later (one is reflected inside the glass, the other gets out) are still joined
         // up to there. (Judging whole paths dropped such colours from the white incoming beam too, tinting it before it reached the glass.)
-        const Q = []; if (!lines) for (let k = 0; k + 1 < waves; k++) Q.push(this._routeQs(paths[k].P, paths[k + 1].P));
+        const Q = []; for (let k = 0; k + 1 < waves; k++) Q.push(this._routeQs(paths[k].P, paths[k + 1].P));
         for (let k = 0; k < waves; k++) {
           const A = paths[k].P, B = k + 1 < waves ? paths[k + 1].P : null, Bp = k > 0 ? paths[k - 1].P : null;
           for (let i = 0; i + 1 < A.length; i++) {
-            const rq = !lines && B ? (Q[k][i] || 0) : 0, same = rq > 0;
-            const nb = same ? B : (!lines && Bp && (Q[k - 1][i] || 0) > 0 ? Bp : null);
+            const rq = B ? (Q[k][i] || 0) : 0, same = rq > 0;
+            const nb = same ? B : (Bp && (Q[k - 1][i] || 0) > 0 ? Bp : null);
             // a colour with no same-route neighbour here is an isolated ray: don't draw it as a full-strength line (it read as a hard streak)
-            const sep = (j) => nb ? Math.hypot(A[j][0] - nb[j][0], A[j][1] - nb[j][1], A[j][2] - nb[j][2]) : (mirror ? 0 : 1e9);
+            const sep = (j) => nb ? Math.hypot(A[j][0] - nb[j][0], A[j][1] - nb[j][1], A[j][2] - nb[j][2]) : 1e9;
             const n = s === mid ? nRef(i, A) : Math.max(3, nRef(i, A) >> 1); // outer slices are soft: half the subdivision
-            // the bright white core (where colours still overlap) is drawn once, by the centre slice, at full strength.
-            // Lines have no sheets: each line is its own full-strength ribbon.
-            if (lines) this._seg(V, A[i], A[i + 1], paths[k].rgb, base, w0, 0, 0, 0, n);
-            else if (s === mid) this._seg(V, A[i], A[i + 1], paths[k].rgb, base, w0, sep(i), sep(i + 1), mirror ? 0 : 1, n);
+            // the bright white core (where colours still overlap) is drawn once, by the centre slice, at full strength
+            if (s === mid) this._seg(V, A[i], A[i + 1], paths[k].rgb, base, w0, sep(i), sep(i + 1), 1, n);
             // where the ray bends (a refraction or a bounce), fill the outside corner between this ribbon and the next
-            if ((lines || s === mid) && i + 2 < A.length) {
-              const f = lines || mirror ? 1 : clamp(1 - sep(i + 1) / (w0 * 1.6), 0, 1);
+            if (s === mid && i + 2 < A.length) {
+              const f = clamp(1 - sep(i + 1) / (w0 * 1.6), 0, 1);
               if (f > 0) this._join(V, A[i], A[i + 1], A[i + 2], paths[k].rgb, base * this._fall(A[i + 1]) * f, w0);
             }
-            if (same && !mirror) this._sheet(V, A[i], A[i + 1], B[i], B[i + 1], paths[k].rgb, paths[k + 1].rgb, sb * rq, w0, n, this._rayDen(paths, k, i, Q), this._rayDen(paths, k + 1, i, Q));
+            if (same) this._sheet(V, A[i], A[i + 1], B[i], B[i + 1], paths[k].rgb, paths[k + 1].rgb, sb * rq, w0, n, this._rayDen(paths, k, i, Q), this._rayDen(paths, k + 1, i, Q));
           }
         }
       }
@@ -1324,9 +1166,9 @@
       // 1. scene: background + beam
       gl.disable(gl.BLEND);
       const T = THEMES[this.theme], bu = this.p.bg.u;
-      gl.useProgram(this.p.bg.p); gl.uniform3fv(bu.uBg, this._bgLin || T.bg || LOOKS[this.material].bg); gl.uniform1f(bu.uFlat, this._bgLin ? (this.transparent ? 2 : 1) : 0); gl.uniform2f(bu.uRes, P.w, P.h); gl.uniform2f(bu.uCenter, cam.cx, cam.cy);
+      gl.useProgram(this.p.bg.p); gl.uniform3fv(bu.uBg, this._bgLin || T.bg || LOOKS.glass.bg); gl.uniform1f(bu.uFlat, this._bgLin ? (this.transparent ? 2 : 1) : 0); gl.uniform2f(bu.uRes, P.w, P.h); gl.uniform2f(bu.uCenter, cam.cx, cam.cy);
       gl.uniform1i(bu.uMode, T.mode); gl.uniform1f(bu.uRoom, this.room ? 1 : 0); gl.uniform2f(bu.uJitter, j[0], j[1]); gl.uniform1f(bu.uCamDist, dist); gl.uniform1f(bu.uTanFov, tanF); gl.uniform1f(bu.uEnvYaw, this.envYaw);
-      gl.uniform1f(bu.uShadow, this.field ? (this.material === 'chrome' ? 1.4 : 1.0) : 0.0);
+      gl.uniform1f(bu.uShadow, this.field ? 1.0 : 0.0);
       gl.uniformMatrix3fv(bu.uRotT, false, new Float32Array([R[0][0], R[0][1], R[0][2], R[1][0], R[1][1], R[1][2], R[2][0], R[2][1], R[2][2]]));
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fieldTex); gl.uniform1i(bu.uField, 0);
       this._draw(P.scene.fb, P.w, P.h);
@@ -1341,7 +1183,7 @@
         }
         gl.disable(gl.BLEND);
       }
-      // 2. glass / chrome over the scene, blended into the accumulation
+      // 2. glass over the scene, blended into the accumulation
       const g = this.p.glass, u = g.u; gl.useProgram(g.p);
       const src = P.accum[P.cur], dst = P.accum[1 - P.cur];
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.fieldTex); gl.uniform1i(u.uField, 0);
@@ -1385,7 +1227,7 @@
       gl.disable(gl.BLEND); return true;
     }
     _composite(P, fb, w, h, flip, cam, time, transparent) {
-      const gl = this.gl, c = this.p.comp, u = c.u, L = LOOKS[this.material];
+      const gl = this.gl, c = this.p.comp, u = c.u, L = LOOKS.glass;
       const hb = this._bloom(P);
       gl.useProgram(c.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, P.accum[P.cur].tex); gl.uniform1i(u.uAccum, 0);
@@ -1542,39 +1384,6 @@
         await enc.flush(); if (err) throw err; muxer.finalize(); return new Blob([target.buffer], { type: 'video/mp4' });
       } finally { if (enc) { try { enc.close(); } catch (e) { /* closed */ } } if (P) this._free(P); this.busy = false; this._dirty = true; }
     }
-    /** The beam's line through the logo for every frame of a seamless loop, temporally coherent: the line the user is looking at when
-     *  it splits the light coherently in every frame (and about as well as any other), else one grid line that does, else the live
-     *  smart-aim behaviour (hysteresis + the ≤0.9 units/s glide) replayed twice round the loop so it wraps seamlessly. */
-    _loopRoute(frames, fps, poseAt) {
-      if (!this.beam.ok || this.material === 'chrome') return new Array(frames).fill(0.06);
-      const poses = []; for (let f = 0; f < frames; f++) { const p = poseAt(f); poses.push({ ang: p.ang, R: rotYX(p.yaw, p.pitch) }); }
-      const S = poses.map(p => this._routeScan(p.ang, p.R)), n = S[0].offs.length; let bi = -1, bm = -1;
-      for (let i = 0; i < n; i++) { let mn = Infinity, sum = 0; for (const s of S) { mn = Math.min(mn, s.scores[i]); sum += s.scores[i]; }
-        if (mn <= 0.002) continue; const mean = sum / frames; if (mean > bm) { bm = mean; bi = i; } }
-      const live = this.aimOff;
-      if (live != null) { let mn = Infinity, sum = 0; for (const p of poses) { const sc = this._routeScore(p.ang, p.R, live); mn = Math.min(mn, sc); sum += sc; if (mn <= 0.002) break; }
-        if (mn > 0.002 && (bi < 0 || sum / frames >= bm - 0.02)) return new Array(frames).fill(live); }
-      if (bi >= 0) return new Array(frames).fill(S[0].offs[bi]);
-      const tgt = new Array(frames), out = new Array(frames), k = 1 - Math.exp(-8 / fps), lim = 0.9 / fps; let c = this._bestOff, x = null;
-      for (let pass = 0; pass < 2; pass++) for (let f = 0; f < frames; f++) { c = this._bestOffset(poses[f].ang, poses[f].R, c); tgt[f] = c; }
-      for (let pass = 0; pass < 2; pass++) for (let f = 0; f < frames; f++) { x = x == null ? tgt[f] : x + clamp((tgt[f] - x) * k, -lim, lim); out[f] = x; }
-      return out;
-    }
-    /** Seamless loop: the light sweeps across the logo and back over `seconds`. Any width×height (aspect = width/height). */
-    async renderVideo({ width = 1080, height = 1080, fps = 60, seconds = 6, spp = 8, onProgress } = {}) {
-      if (!RefractEngine.canRenderVideo) throw new Error('This browser cannot encode MP4.');
-      if (this.busy) throw new Error('A render is already running.');
-      const w = Math.round(width / 2) * 2, h = Math.round(height / 2) * 2;
-      const frames = Math.round(fps * seconds), cam = this._offlineCam(w, h), base = this._pose(), keepOff = this.aimOff;
-      const poseAt = (f) => { const ph = 2 * Math.PI * f / fps / seconds; return { ang: base.ang + 0.24 * Math.sin(ph), yaw: base.yaw + 0.06 * Math.sin(ph + 0.6), pitch: base.pitch + 0.035 * Math.sin(2 * ph) }; };
-      const offs = this._loopRoute(frames, fps, poseAt);
-      try {
-        return await this._encodeFrames({ w, h, fps, frames, onProgress, render: (P, f) => {
-          this.aimOff = offs[f];
-          return this._offlineFrame(P, poseAt(f), cam, spp, f / fps * (12 / seconds), false);
-        } });
-      } finally { this.aimOff = keepOff; }
-    }
 
     // ── camera: viewfinder framing · timeline capture · live replay · offline timeline render
     //
@@ -1624,7 +1433,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     /** Start recording the timeline: per frame what drives the image in the live model: the logo's pose (drag / reset), the
-     *  light's angle and point of impact (aim.ang, aimOff), the env yaw, the animation time and the look (incl. light source). */
+     *  light's angle and point of impact (aim.ang, aimOff), the env yaw, the animation time and the look (theme, light mode). */
     startTimeline({ thumbHeight = 64, thumbEvery = 0.2, maxSeconds = 120 } = {}) {
       this._rec = { t0: performance.now(), samples: [], thumbs: [], thumbH: thumbHeight, thumbEvery, lastThumb: -1e9, max: maxSeconds };
       this._recPush(0, this._pose());
@@ -1638,15 +1447,15 @@
       const S = R.samples;
       return { version: 1, duration: S[S.length - 1].t, samples: S, thumbs: R.thumbs, aspect: this._vf ? this._vf.aspect : this.canvas.width / this.canvas.height };
     }
-    // the recorded "look": everything besides pose/aim that changes the image (material, theme, light mode, light source)
-    _lookKey() { return this.material + '|' + this.theme + '|' + this.lightMode + '|' + this.source; }
+    // the recorded "look": everything besides pose/aim that changes the image (theme, light mode)
+    _lookKey() { return this.theme + '|' + this.lightMode; }
     _setLookKey(k) {
-      if (!k || k === this._lookKey()) return; const [m, t, l, src] = k.split('|');
-      this.setMaterial(m); this.setTheme(t); this.setLightMode(l); if (src) this.setLightSource(src); // older timelines: no source
-      this._emit('look', { material: this.material, theme: this.theme, lightMode: this.lightMode, source: this.source });
+      if (!k || k === this._lookKey()) return; const [t, l] = k.split('|');
+      this.setTheme(t); this.setLightMode(l);
+      this._emit('look', { theme: this.theme, lightMode: this.lightMode });
     }
-    /** The current look { material, theme, lightMode, source } (what a timeline records per frame). */
-    getLook() { return { material: this.material, theme: this.theme, lightMode: this.lightMode, source: this.source }; }
+    /** The current look { theme, lightMode } (what a timeline records per frame). */
+    getLook() { return { theme: this.theme, lightMode: this.lightMode }; }
     _recPush(t, pose) {
       const S = this._rec.samples, p = S[S.length - 1];
       if (p && t <= p.t + 1e-4) return;
@@ -1736,8 +1545,6 @@
   }
   RefractEngine.canRenderVideo = typeof window.VideoEncoder !== 'undefined' && typeof window.VideoFrame !== 'undefined';
   RefractEngine.version = 2;
-  /** Light sources for UI swatches: [{ id, label, kind: 'cont'|'lines', color, bands: [{ lam, rgb }] }] (rgb linear, unnormalised). */
-  RefractEngine.lightSources = Object.keys(SOURCES).map(id => ({ id, label: SOURCES[id].label, kind: SOURCES[id].kind, color: SOURCES[id].color.slice(), bands: SOURCES[id].bands.map(b => ({ lam: b.lam, rgb: b.rgb.slice() })) }));
   RefractEngine._toneMap = toneMapJS; RefractEngine._solveBackdrop = solveBackdrop; // embed helpers (tests)
   window.RefractEngine = RefractEngine;
 })();

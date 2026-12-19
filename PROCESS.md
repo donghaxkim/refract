@@ -178,6 +178,7 @@ Neither is pure black or white anymore.
 - **Light sources with real spectra.** White keeps the beam exactly as it was; Sun (D65) and Tungsten (2700 K) weight its 56 bands by their spectral power; Neon, Sodium and Mercury trace one ribbon per NIST emission line, with no sheet between lines, so they split into separate coloured lines. The source also tints the light seen through the glass.
 - **The rainbow lands.** The wall now curves through a cove into a floor. Every slice of the traced beam is clipped where it meets a surface and leaves an energy-weighted caustic there; a beam coming from below rises out of the floor. Before the user first steers, the light starts at an angle whose rainbow reaches the floor (or its mirror when the logo can't split light from there). Transparent output has no room.
 - **Camera mode** (UX adapted from 3dsvg, MIT): the viewfinder renders with the offline camera, Video records what drives the image each frame and re-renders the trimmed range offline, Loop exports keep one coherent line through the logo.
+- **Trimmed to what the playground uses (December 2026).** The light sources, chrome, the seamless MP4 loop (Export menu and camera Loop mode), transparent photos and the Hermes sample were removed from the app, the engine and `<refract-logo>`, so the repo matches refract.dongha.ca. Glass renders pixel-for-pixel as before. Section 7 above describes the app before this trim.
 
 ## 8. Lessons that carried through
 

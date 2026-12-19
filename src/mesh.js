@@ -515,7 +515,7 @@
   function toGLB(mesh, opts) {
     opts = opts || {};
     var name = String(opts.name || 'Refract logo').slice(0, 80);
-    var size = opts.size || 0.2, material = opts.material === 'chrome' ? 'chrome' : 'glass';
+    var size = opts.size || 0.2;
     var src = mesh.positions, nV = src.length / 3, bb = bounds(src);
     var c = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
     var k = size / Math.max(bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], 1e-9);
@@ -526,7 +526,7 @@
     var pad4 = function (n) { return (n + 3) & ~3; };
     var offPos = 0, offNrm = pad4(pos.byteLength), offIdx = offNrm + pad4(nrm.byteLength), binLen = pad4(offIdx + ind.byteLength);
     var thickness = (bb.max[2] - bb.min[2]) * k;
-    var mat = material === 'glass' ? {
+    var mat = {
       name: 'Refract glass',
       pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.02 },
       extensions: {
@@ -535,13 +535,10 @@
         KHR_materials_volume: { thicknessFactor: +thickness.toFixed(5) },
         KHR_materials_dispersion: { dispersion: 1 } // 20/Abbe: Abbe ≈ 20, a strong flint — visible fringes like the on-screen fan
       }
-    } : {
-      name: 'Refract chrome',
-      pbrMetallicRoughness: { baseColorFactor: [0.96, 0.96, 0.97, 1], metallicFactor: 1, roughnessFactor: 0.05 }
     };
     var json = {
       asset: { version: '2.0', generator: 'Refract (refract mesh export)' },
-      extensionsUsed: material === 'glass' ? ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_volume', 'KHR_materials_dispersion'] : undefined,
+      extensionsUsed: ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_volume', 'KHR_materials_dispersion'],
       scene: 0,
       scenes: [{ name: name, nodes: [0] }],
       nodes: [{ name: name, mesh: 0 }],
@@ -601,10 +598,9 @@
   /** One-shot: engine -> Promise<{ bytes: Uint8Array, mime, ext, stats }>. format 'glb' | 'stl'. */
   function exportFile(engine, format, opts) {
     opts = opts || {};
-    var material = opts.material || (engine && engine.getMaterial ? engine.getMaterial() : 'glass');
     return extract(engine, opts).then(function (mesh) {
       if (opts.signal && opts.signal.aborted) throw abortErr();
-      var bytes = format === 'stl' ? toSTL(mesh, opts) : toGLB(mesh, { name: opts.name, material: material, size: opts.size });
+      var bytes = format === 'stl' ? toSTL(mesh, opts) : toGLB(mesh, { name: opts.name, size: opts.size });
       return { bytes: bytes, mime: format === 'stl' ? 'model/stl' : 'model/gltf-binary', ext: format === 'stl' ? 'stl' : 'glb', stats: mesh.stats, mesh: mesh };
     });
   }
